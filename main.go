@@ -21,15 +21,17 @@ import (
 
 // 1. Define Input & Output Schemas for the Genkit Flow
 type RepoCommitInput struct {
-	Repo   string `json:"repo" jsonschema:"description=GitHub repository in owner/repo format,required"`
-	Branch string `json:"branch,omitempty" jsonschema:"description=Branch name (leave empty for default branch)"`
-	Date   string `json:"date" jsonschema:"description=Target date in YYYY-MM-DD format,required"`
+	Repo      string `json:"repo" jsonschema:"description=GitHub repository in owner/repo format"`
+	Branch    string `json:"branch,omitempty" jsonschema:"description=Branch name (leave empty for default branch)"`
+	StartDate string `json:"startDate,omitempty" jsonschema:"description=Start date in YYYY-MM-DD format"`
+	EndDate   string `json:"endDate,omitempty" jsonschema:"description=End date in YYYY-MM-DD format (leave empty for current date)"`
 }
 
 type WorkflowOutput struct {
 	Repo          string `json:"repo"`
 	Branch        string `json:"branch,omitempty"`
-	Date          string `json:"date"`
+	StartDate     string `json:"startDate"`
+	EndDate       string `json:"endDate"`
 	CommitCount   int    `json:"commitCount"`
 	SummaryType   string `json:"summaryType"`
 	Summary       string `json:"summary"`
@@ -47,7 +49,8 @@ type AskPreferencesInput struct {
 	CommitCount int    `json:"commitCount"`
 	Repo        string `json:"repo"`
 	Branch      string `json:"branch,omitempty"`
-	Date        string `json:"date"`
+	StartDate   string `json:"startDate"`
+	EndDate     string `json:"endDate"`
 }
 
 type UserPreferenceResponse struct {
@@ -60,33 +63,63 @@ type UserPreferenceResponse struct {
 func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository) *core.Flow[RepoCommitInput, WorkflowOutput, struct{}] {
 	return genkit.DefineFlow(g, "summarizeGithubCommits",
 		func(ctx context.Context, input RepoCommitInput) (WorkflowOutput, error) {
-			// --- STEP 1: Validate Compulsory Inputs ---
+			// --- STEP 1: Validate Compulsory Inputs & Date Range ---
 			input.Repo = strings.TrimSpace(input.Repo)
 			input.Branch = strings.TrimSpace(input.Branch)
-			input.Date = strings.TrimSpace(input.Date)
+			input.StartDate = strings.TrimSpace(input.StartDate)
+			input.EndDate = strings.TrimSpace(input.EndDate)
+
 			if input.Repo == "" || !strings.Contains(input.Repo, "/") {
 				return WorkflowOutput{}, errors.New("compulsory input 'repo' must be in 'owner/repo' format")
 			}
-			parsedDate, err := time.Parse("2006-01-02", input.Date)
-			if err != nil {
-				return WorkflowOutput{}, fmt.Errorf("compulsory input 'date' must be in YYYY-MM-DD format: %w", err)
+
+			if input.StartDate == "" {
+				return WorkflowOutput{}, errors.New("compulsory input 'startDate' cannot be empty")
 			}
 
-			// --- STEP 2: Read All Commits & File Changes on That Date (Traced Sub-step) ---
+			parsedStartDate, err := time.Parse("2006-01-02", input.StartDate)
+			if err != nil {
+				return WorkflowOutput{}, fmt.Errorf("compulsory input 'startDate' must be in YYYY-MM-DD format: %w", err)
+			}
+
+			if input.EndDate == "" {
+				input.EndDate = time.Now().Format("2006-01-02")
+			}
+
+			parsedEndDate, err := time.Parse("2006-01-02", input.EndDate)
+			if err != nil {
+				return WorkflowOutput{}, fmt.Errorf("input 'endDate' must be in YYYY-MM-DD format: %w", err)
+			}
+
+			if parsedStartDate.After(parsedEndDate) {
+				return WorkflowOutput{}, fmt.Errorf("startDate (%s) cannot be after endDate (%s)", input.StartDate, input.EndDate)
+			}
+
+			since := parsedStartDate.UTC()
+			until := parsedEndDate.UTC().Add(24*time.Hour - time.Second)
+
+			// --- STEP 2: Read All Commits & File Changes in Date Range (Traced Sub-step) ---
 			commits, err := genkit.Run(ctx, "fetchGithubCommitsAndDiffs", func() ([]github.CommitDetail, error) {
-				return repo.GetCommitsWithChanges(ctx, input.Repo, input.Branch, parsedDate)
+				return repo.GetCommitsWithChangesInRange(ctx, input.Repo, input.Branch, since, until)
 			})
 			if err != nil {
 				return WorkflowOutput{}, err
 			}
 
 			if len(commits) == 0 {
+				var summaryMsg string
+				if input.StartDate == input.EndDate {
+					summaryMsg = "No commits found on this date."
+				} else {
+					summaryMsg = fmt.Sprintf("No commits found in the date range %s to %s.", input.StartDate, input.EndDate)
+				}
 				return WorkflowOutput{
 					Repo:        input.Repo,
 					Branch:      input.Branch,
-					Date:        input.Date,
+					StartDate:   input.StartDate,
+					EndDate:     input.EndDate,
 					CommitCount: 0,
-					Summary:     "No commits found on this date.",
+					Summary:     summaryMsg,
 				}, nil
 			}
 
@@ -94,7 +127,7 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository) *core.
 
 			// --- STEP 3A: Ask User for Summary Style & File Output Option ---
 			prefs, err := genkit.Run(ctx, "promptUserPreferences", func() (UserPreferences, error) {
-				return askUserPreferences(input.Repo, input.Branch, input.Date, len(commits))
+				return askUserPreferences(input.Repo, input.Branch, input.StartDate, input.EndDate, len(commits))
 			})
 			if err != nil {
 				return WorkflowOutput{}, err
@@ -108,7 +141,7 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository) *core.
 - Explain what changed in each modified file and the architectural or functional impact.
 - Highlight notable additions, bug fixes, or refactorings.`
 			} else {
-				styleInstruction = `Provide a concise, high-level executive summary (3-5 bullet points maximum) capturing the core changes made on this date without low-level file clutter.`
+				styleInstruction = `Provide a concise, high-level executive summary (3-5 bullet points maximum) capturing the core changes made without low-level file clutter.`
 			}
 
 			repoDesc := input.Repo
@@ -116,12 +149,19 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository) *core.
 				repoDesc = fmt.Sprintf("%s (branch: %s)", input.Repo, input.Branch)
 			}
 
-			prompt := fmt.Sprintf(`You are a senior staff engineer reviewing repository activity for %s on %s.
+			var dateDesc string
+			if input.StartDate == input.EndDate {
+				dateDesc = fmt.Sprintf("on %s", input.StartDate)
+			} else {
+				dateDesc = fmt.Sprintf("from %s to %s", input.StartDate, input.EndDate)
+			}
+
+			prompt := fmt.Sprintf(`You are a senior staff engineer reviewing repository activity for %s %s.
 
 %s
 
-Here are the commits and file diffs for that date:
-%s`, repoDesc, input.Date, styleInstruction, commitsDigest)
+Here are the commits and file diffs:
+%s`, repoDesc, dateDesc, styleInstruction, commitsDigest)
 
 			resp, err := genkit.Generate(ctx, g,
 				ai.WithPrompt(prompt),
@@ -153,7 +193,8 @@ Here are the commits and file diffs for that date:
 			return WorkflowOutput{
 				Repo:          input.Repo,
 				Branch:        input.Branch,
-				Date:          input.Date,
+				StartDate:     input.StartDate,
+				EndDate:       input.EndDate,
 				CommitCount:   len(commits),
 				SummaryType:   prefs.SummaryMode,
 				Summary:       summaryText,
@@ -182,8 +223,14 @@ func main() {
 				if input.Branch != "" {
 					repoDesc = fmt.Sprintf("%s (branch: %s)", input.Repo, input.Branch)
 				}
+				var dateDesc string
+				if input.StartDate == input.EndDate {
+					dateDesc = fmt.Sprintf("on %s", input.StartDate)
+				} else {
+					dateDesc = fmt.Sprintf("from %s to %s", input.StartDate, input.EndDate)
+				}
 				return UserPreferenceResponse{}, ai.InterruptWith(ctx, map[string]any{
-					"question":    fmt.Sprintf("Found %d commits for %s on %s. Choose 'short' or 'detailed', and whether to save to a file.", input.CommitCount, repoDesc, input.Date),
+					"question":    fmt.Sprintf("Found %d commits for %s %s. Choose 'short' or 'detailed', and whether to save to a file.", input.CommitCount, repoDesc, dateDesc),
 					"options":     []string{"short", "detailed"},
 					"writeToFile": true,
 				})
@@ -203,7 +250,7 @@ func main() {
 	repo := github.NewRepository()
 	summarizeCommitsFlow := DefineSummarizeCommitsFlow(g, repo)
 
-	// --- CLI Entrypoint: Collect Compulsory Repo & Date Inputs, and Branch ---
+	// --- CLI Entrypoint: Collect Compulsory Repo, Start Date, End Date Inputs, and Branch ---
 	reader := bufio.NewReader(os.Stdin)
 
 	fmt.Print("Enter GitHub repository (owner/repo) [required]: ")
@@ -212,13 +259,25 @@ func main() {
 	fmt.Print("Enter branch name (leave blank for default branch): ")
 	branchInput, _ := reader.ReadString('\n')
 
-	fmt.Print("Enter target date (YYYY-MM-DD) [required]: ")
-	dateInput, _ := reader.ReadString('\n')
+	var startDateInput string
+	for {
+		fmt.Print("Enter start date (YYYY-MM-DD) [required]: ")
+		var readErr error
+		startDateInput, readErr = reader.ReadString('\n')
+		if strings.TrimSpace(startDateInput) != "" || readErr != nil {
+			break
+		}
+		fmt.Println("Start date cannot be empty. Please enter a valid start date.")
+	}
+
+	fmt.Print("Enter end date (YYYY-MM-DD) [leave blank for current date]: ")
+	endDateInput, _ := reader.ReadString('\n')
 
 	result, err := summarizeCommitsFlow.Run(ctx, RepoCommitInput{
-		Repo:   strings.TrimSpace(repoInput),
-		Branch: strings.TrimSpace(branchInput),
-		Date:   strings.TrimSpace(dateInput),
+		Repo:      strings.TrimSpace(repoInput),
+		Branch:    strings.TrimSpace(branchInput),
+		StartDate: strings.TrimSpace(startDateInput),
+		EndDate:   strings.TrimSpace(endDateInput),
 	})
 	if err != nil {
 		log.Fatalf("Workflow error: %v", err)
@@ -232,7 +291,7 @@ func main() {
 	}
 }
 
-func askUserPreferences(repo, branch, date string, commitCount int) (UserPreferences, error) {
+func askUserPreferences(repo, branch, startDate, endDate string, commitCount int) (UserPreferences, error) {
 	reader := bufio.NewReader(os.Stdin)
 
 	repoDesc := repo
@@ -240,7 +299,16 @@ func askUserPreferences(repo, branch, date string, commitCount int) (UserPrefere
 		repoDesc = fmt.Sprintf("%s (branch: %s)", repo, branch)
 	}
 
-	fmt.Printf("\nFound %d commit(s) for %s on %s. How would you like the summary?\n", commitCount, repoDesc, date)
+	var dateDesc, dateTag string
+	if startDate == endDate {
+		dateDesc = fmt.Sprintf("on %s", startDate)
+		dateTag = startDate
+	} else {
+		dateDesc = fmt.Sprintf("from %s to %s", startDate, endDate)
+		dateTag = fmt.Sprintf("%s_to_%s", startDate, endDate)
+	}
+
+	fmt.Printf("\nFound %d commit(s) for %s %s. How would you like the summary?\n", commitCount, repoDesc, dateDesc)
 	fmt.Print("Choose [1] Short summary or [2] Detailed summary (default 1): ")
 	modeChoice, _ := reader.ReadString('\n')
 	modeChoice = strings.TrimSpace(modeChoice)
@@ -259,9 +327,9 @@ func askUserPreferences(repo, branch, date string, commitCount int) (UserPrefere
 	var filename string
 	if branch != "" {
 		safeBranchName := strings.ReplaceAll(branch, "/", "_")
-		filename = fmt.Sprintf("summary_%s_%s_%s.md", safeRepoName, safeBranchName, date)
+		filename = fmt.Sprintf("summary_%s_%s_%s.md", safeRepoName, safeBranchName, dateTag)
 	} else {
-		filename = fmt.Sprintf("summary_%s_%s.md", safeRepoName, date)
+		filename = fmt.Sprintf("summary_%s_%s.md", safeRepoName, dateTag)
 	}
 
 	return UserPreferences{

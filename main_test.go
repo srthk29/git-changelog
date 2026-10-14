@@ -28,6 +28,8 @@ type mockGithubRepository struct {
 	lastRepo   string
 	lastBranch string
 	lastDate   time.Time
+	lastSince  time.Time
+	lastUntil  time.Time
 }
 
 func (m *mockGithubRepository) ListCommits(ctx context.Context, repo string, branch string, since, until time.Time) ([]github.CommitItem, error) {
@@ -61,6 +63,17 @@ func (m *mockGithubRepository) GetCommitsWithChanges(ctx context.Context, repo s
 	m.lastRepo = repo
 	m.lastBranch = branch
 	m.lastDate = date
+	since := date.UTC()
+	until := date.UTC().Add(24*time.Hour - time.Second)
+	return m.GetCommitsWithChangesInRange(ctx, repo, branch, since, until)
+}
+
+func (m *mockGithubRepository) GetCommitsWithChangesInRange(ctx context.Context, repo string, branch string, since, until time.Time) ([]github.CommitDetail, error) {
+	m.lastRepo = repo
+	m.lastBranch = branch
+	m.lastSince = since
+	m.lastUntil = until
+	m.lastDate = since
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -189,18 +202,33 @@ func TestDefineSummarizeCommitsFlow_Validation(t *testing.T) {
 	}{
 		{
 			name:      "empty repo",
-			input:     RepoCommitInput{Repo: "", Date: "2026-03-10"},
+			input:     RepoCommitInput{Repo: "", StartDate: "2026-03-10"},
 			errSubstr: "compulsory input 'repo' must be in 'owner/repo' format",
 		},
 		{
 			name:      "missing slash in repo",
-			input:     RepoCommitInput{Repo: "invalid-repo", Date: "2026-03-10"},
+			input:     RepoCommitInput{Repo: "invalid-repo", StartDate: "2026-03-10"},
 			errSubstr: "compulsory input 'repo' must be in 'owner/repo' format",
 		},
 		{
-			name:      "invalid date format",
-			input:     RepoCommitInput{Repo: "golang/go", Date: "10-03-2026"},
-			errSubstr: "compulsory input 'date' must be in YYYY-MM-DD format",
+			name:      "empty start date",
+			input:     RepoCommitInput{Repo: "golang/go", StartDate: ""},
+			errSubstr: "compulsory input 'startDate' cannot be empty",
+		},
+		{
+			name:      "invalid start date format",
+			input:     RepoCommitInput{Repo: "golang/go", StartDate: "not-a-date"},
+			errSubstr: "compulsory input 'startDate' must be in YYYY-MM-DD format",
+		},
+		{
+			name:      "invalid end date format",
+			input:     RepoCommitInput{Repo: "golang/go", StartDate: "2026-03-10", EndDate: "invalid-end"},
+			errSubstr: "input 'endDate' must be in YYYY-MM-DD format",
+		},
+		{
+			name:      "startDate after endDate",
+			input:     RepoCommitInput{Repo: "golang/go", StartDate: "2026-03-20", EndDate: "2026-03-10"},
+			errSubstr: "startDate (2026-03-20) cannot be after endDate (2026-03-10)",
 		},
 	}
 
@@ -226,8 +254,9 @@ func TestDefineSummarizeCommitsFlow_NoCommits(t *testing.T) {
 	flow := DefineSummarizeCommitsFlow(g, mockRepo)
 
 	output, err := flow.Run(ctx, RepoCommitInput{
-		Repo: "golang/go",
-		Date: "2026-03-10",
+		Repo:      "golang/go",
+		StartDate: "2026-03-10",
+		EndDate:   "2026-03-10",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -253,9 +282,10 @@ func TestDefineSummarizeCommitsFlow_WithBranch(t *testing.T) {
 	flow := DefineSummarizeCommitsFlow(g, mockRepo)
 
 	output, err := flow.Run(ctx, RepoCommitInput{
-		Repo:   "golang/go",
-		Branch: "dev.boringcrypto",
-		Date:   "2026-03-10",
+		Repo:      "golang/go",
+		Branch:    "dev.boringcrypto",
+		StartDate: "2026-03-10",
+		EndDate:   "2026-03-10",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -272,5 +302,111 @@ func TestDefineSummarizeCommitsFlow_WithBranch(t *testing.T) {
 	}
 	if output.CommitCount != 0 {
 		t.Errorf("expected CommitCount 0, got %d", output.CommitCount)
+	}
+}
+
+func TestDefineSummarizeCommitsFlow_DateRange(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+	mockRepo := &mockGithubRepository{
+		commits: nil,
+	}
+	flow := DefineSummarizeCommitsFlow(g, mockRepo)
+
+	output, err := flow.Run(ctx, RepoCommitInput{
+		Repo:      "golang/go",
+		StartDate: "2026-03-10",
+		EndDate:   "2026-03-15",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if mockRepo.lastRepo != "golang/go" {
+		t.Errorf("expected repo 'golang/go', got %q", mockRepo.lastRepo)
+	}
+	expectedSince, _ := time.Parse(time.RFC3339, "2026-03-10T00:00:00Z")
+	expectedUntil, _ := time.Parse(time.RFC3339, "2026-03-15T23:59:59Z")
+	if !mockRepo.lastSince.Equal(expectedSince) {
+		t.Errorf("expected since %v, got %v", expectedSince, mockRepo.lastSince)
+	}
+	if !mockRepo.lastUntil.Equal(expectedUntil) {
+		t.Errorf("expected until %v, got %v", expectedUntil, mockRepo.lastUntil)
+	}
+	if output.StartDate != "2026-03-10" {
+		t.Errorf("expected StartDate '2026-03-10', got %q", output.StartDate)
+	}
+	if output.EndDate != "2026-03-15" {
+		t.Errorf("expected EndDate '2026-03-15', got %q", output.EndDate)
+	}
+	if output.CommitCount != 0 {
+		t.Errorf("expected CommitCount 0, got %d", output.CommitCount)
+	}
+	if output.Summary != "No commits found in the date range 2026-03-10 to 2026-03-15." {
+		t.Errorf("expected range no-commits summary, got %q", output.Summary)
+	}
+}
+
+func TestDefineSummarizeCommitsFlow_DefaultEndDate(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+	mockRepo := &mockGithubRepository{
+		commits: nil,
+	}
+	flow := DefineSummarizeCommitsFlow(g, mockRepo)
+
+	output, err := flow.Run(ctx, RepoCommitInput{
+		Repo:      "golang/go",
+		StartDate: "2026-03-10",
+		EndDate:   "", // empty end date should default to current date
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	expectedEndDate := time.Now().Format("2006-01-02")
+	if output.EndDate != expectedEndDate {
+		t.Errorf("expected EndDate to default to %q, got %q", expectedEndDate, output.EndDate)
+	}
+	if output.StartDate != "2026-03-10" {
+		t.Errorf("expected StartDate '2026-03-10', got %q", output.StartDate)
+	}
+	expectedSince, _ := time.Parse(time.RFC3339, "2026-03-10T00:00:00Z")
+	if !mockRepo.lastSince.Equal(expectedSince) {
+		t.Errorf("expected since %v, got %v", expectedSince, mockRepo.lastSince)
+	}
+	parsedEnd, _ := time.Parse("2006-01-02", expectedEndDate)
+	expectedUntil := parsedEnd.UTC().Add(24*time.Hour - time.Second)
+	if !mockRepo.lastUntil.Equal(expectedUntil) {
+		t.Errorf("expected until %v, got %v", expectedUntil, mockRepo.lastUntil)
+	}
+}
+
+func TestDefineSummarizeCommitsFlow_DateRangeWithBranch(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+	mockRepo := &mockGithubRepository{
+		commits: nil,
+	}
+	flow := DefineSummarizeCommitsFlow(g, mockRepo)
+
+	output, err := flow.Run(ctx, RepoCommitInput{
+		Repo:      "golang/go",
+		Branch:    "dev.boringcrypto",
+		StartDate: "2026-03-10",
+		EndDate:   "2026-03-15",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if mockRepo.lastRepo != "golang/go" {
+		t.Errorf("expected repo 'golang/go', got %q", mockRepo.lastRepo)
+	}
+	if mockRepo.lastBranch != "dev.boringcrypto" {
+		t.Errorf("expected branch 'dev.boringcrypto', got %q", mockRepo.lastBranch)
+	}
+	if output.Branch != "dev.boringcrypto" {
+		t.Errorf("expected output branch 'dev.boringcrypto', got %q", output.Branch)
 	}
 }

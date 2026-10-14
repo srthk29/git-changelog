@@ -392,6 +392,120 @@ func TestHTTPRepository_GetCommitsWithChanges_Branch(t *testing.T) {
 	}
 }
 
+func TestHTTPRepository_GetCommitsWithChangesInRange(t *testing.T) {
+	var capturedSince, capturedUntil string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+
+		if strings.Contains(r.URL.Path, "/commits/sha-range-1") {
+			w.Write([]byte(`{
+				"sha": "sha-range-1",
+				"commit": { "author": { "name": "Dev 1" }, "message": "feat: first" },
+				"files": [ { "filename": "file1.go", "status": "added", "additions": 5, "deletions": 0, "patch": "+package f1" } ]
+			}`))
+			return
+		}
+		if strings.Contains(r.URL.Path, "/commits/sha-range-2") {
+			w.Write([]byte(`{
+				"sha": "sha-range-2",
+				"commit": { "author": { "name": "Dev 2" }, "message": "feat: second" },
+				"files": [ { "filename": "file2.go", "status": "modified", "additions": 2, "deletions": 1, "patch": "@@ -1 +1 @@" } ]
+			}`))
+			return
+		}
+
+		capturedSince = r.URL.Query().Get("since")
+		capturedUntil = r.URL.Query().Get("until")
+		w.Write([]byte(`[
+			{ "sha": "sha-range-1", "commit": { "author": { "name": "Dev 1" }, "message": "feat: first" } },
+			{ "sha": "sha-range-2", "commit": { "author": { "name": "Dev 2" }, "message": "feat: second" } }
+		]`))
+	}))
+	defer ts.Close()
+
+	repo := NewHTTPRepository(
+		WithBaseURL(ts.URL),
+		WithHTTPClient(ts.Client()),
+	)
+
+	startDate, _ := time.Parse("2006-01-02", "2026-03-01")
+	endDate, _ := time.Parse("2006-01-02", "2026-03-05")
+	since := startDate.UTC()
+	until := endDate.UTC().Add(24*time.Hour - time.Second)
+
+	details, err := repo.GetCommitsWithChangesInRange(context.Background(), "owner/repo", "", since, until)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if capturedSince != "2026-03-01T00:00:00Z" {
+		t.Errorf("expected since to be 2026-03-01T00:00:00Z, got %q", capturedSince)
+	}
+	if capturedUntil != "2026-03-05T23:59:59Z" {
+		t.Errorf("expected until to be 2026-03-05T23:59:59Z, got %q", capturedUntil)
+	}
+	if len(details) != 2 {
+		t.Fatalf("expected 2 commit details, got %d", len(details))
+	}
+	if details[0].SHA != "sha-range-1" || details[1].SHA != "sha-range-2" {
+		t.Errorf("unexpected commits: %+v", details)
+	}
+}
+
+func TestHTTPRepository_GetCommitsWithChangesInRange_Branch(t *testing.T) {
+	var capturedBranch, capturedSince, capturedUntil string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+
+		if strings.Contains(r.URL.Path, "/commits/branch-sha-range") {
+			w.Write([]byte(`{
+				"sha": "branch-sha-range",
+				"commit": { "author": { "name": "Dev Branch" }, "message": "feat: branch range" },
+				"files": [ { "filename": "range.go", "status": "added", "additions": 10, "deletions": 0, "patch": "+package r" } ]
+			}`))
+			return
+		}
+
+		capturedBranch = r.URL.Query().Get("sha")
+		capturedSince = r.URL.Query().Get("since")
+		capturedUntil = r.URL.Query().Get("until")
+		w.Write([]byte(`[
+			{ "sha": "branch-sha-range", "commit": { "author": { "name": "Dev Branch" }, "message": "feat: branch range" } }
+		]`))
+	}))
+	defer ts.Close()
+
+	repo := NewHTTPRepository(
+		WithBaseURL(ts.URL),
+		WithHTTPClient(ts.Client()),
+	)
+
+	startDate, _ := time.Parse("2006-01-02", "2026-03-10")
+	endDate, _ := time.Parse("2006-01-02", "2026-03-12")
+	since := startDate.UTC()
+	until := endDate.UTC().Add(24*time.Hour - time.Second)
+
+	details, err := repo.GetCommitsWithChangesInRange(context.Background(), "owner/repo", "release-v2", since, until)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if capturedBranch != "release-v2" {
+		t.Errorf("expected sha to be release-v2, got %q", capturedBranch)
+	}
+	if capturedSince != "2026-03-10T00:00:00Z" {
+		t.Errorf("expected since to be 2026-03-10T00:00:00Z, got %q", capturedSince)
+	}
+	if capturedUntil != "2026-03-12T23:59:59Z" {
+		t.Errorf("expected until to be 2026-03-12T23:59:59Z, got %q", capturedUntil)
+	}
+	if len(details) != 1 || details[0].SHA != "branch-sha-range" {
+		t.Fatalf("expected commit branch-sha-range, got %+v", details)
+	}
+}
+
 func TestFormatCommitsDigest(t *testing.T) {
 	t.Run("empty list", func(t *testing.T) {
 		digest := FormatCommitsDigest(nil)

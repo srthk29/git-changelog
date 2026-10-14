@@ -27,6 +27,10 @@ type Repository interface {
 	// GetCommitsWithChanges retrieves all commits along with their file changes for a specific date and branch.
 	// If branch is empty, the repository's default branch is used.
 	GetCommitsWithChanges(ctx context.Context, repo string, branch string, date time.Time) ([]CommitDetail, error)
+
+	// GetCommitsWithChangesInRange retrieves all commits along with their file changes for a date range and branch.
+	// If branch is empty, the repository's default branch is used.
+	GetCommitsWithChangesInRange(ctx context.Context, repo string, branch string, since, until time.Time) ([]CommitDetail, error)
 }
 
 // HTTPRepository is the default implementation of Repository using the official GitHub REST API.
@@ -150,6 +154,11 @@ func (r *HTTPRepository) GetCommitsWithChanges(ctx context.Context, repo string,
 	since := date.UTC()
 	until := date.UTC().Add(24*time.Hour - time.Second)
 
+	return r.GetCommitsWithChangesInRange(ctx, repo, branch, since, until)
+}
+
+// GetCommitsWithChangesInRange queries all commits for a given time window (since to until) and branch, and fetches individual file changes.
+func (r *HTTPRepository) GetCommitsWithChangesInRange(ctx context.Context, repo string, branch string, since, until time.Time) ([]CommitDetail, error) {
 	commits, err := r.ListCommits(ctx, repo, branch, since, until)
 	if err != nil {
 		return nil, err
@@ -174,6 +183,11 @@ func (r *HTTPRepository) GetCommitsWithChanges(ctx context.Context, repo string,
 // FetchCommitsWithChanges is an alias for GetCommitsWithChanges.
 func (r *HTTPRepository) FetchCommitsWithChanges(ctx context.Context, repo string, branch string, date time.Time) ([]CommitDetail, error) {
 	return r.GetCommitsWithChanges(ctx, repo, branch, date)
+}
+
+// FetchCommitsWithChangesInRange is an alias for GetCommitsWithChangesInRange.
+func (r *HTTPRepository) FetchCommitsWithChangesInRange(ctx context.Context, repo string, branch string, since, until time.Time) ([]CommitDetail, error) {
+	return r.GetCommitsWithChangesInRange(ctx, repo, branch, since, until)
 }
 
 // Get executes an authenticated HTTP GET request against the GitHub API.
