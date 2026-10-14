@@ -69,8 +69,16 @@ Based on these findings, the following updates were introduced:
    - Updated `ghCommitListItem` and `ghCommitDetail` author fields to pointers to handle null author payloads safely.
    - Added fallback text (`[no patch available - binary or unmodified]`) for files lacking patch content.
 
-5. **Unit Test Suite:**
-   - Added `main_test.go` covering `parseNextPageURL`, header verification against mock servers, and rate limit error handling.
+5. **Idiomatic GitHub Repository Interface & Architecture Refactor:**
+   - Extracted all GitHub REST API operations into a dedicated `github` package (`genkit-github-summary/github`).
+   - Defined `github.Repository` interface (`ListCommits`, `GetCommit`, `GetCommitsWithChanges`), decoupling HTTP transport, headers, and rate limiting from workflow and LLM prompting.
+   - Implemented `github.HTTPRepository` with functional options (`WithBaseURL`, `WithToken`, `WithUserAgent`, `WithAPIVersion`, `WithHTTPClient`) and compile-time interface verification.
+   - Refactored `main.go` to accept `github.Repository` via dependency injection in `DefineSummarizeCommitsFlow`, simplifying `main.go` and enabling full unit testing of workflows using in-memory mock repositories without live network or API keys.
+   - Separated presentation/formatting concerns via `github.FormatCommitsDigest`.
+
+6. **Unit Test Suites:**
+   - `github/repository_test.go`: Exhaustive tests covering pagination, Link header parsing, header injection, 429 rate limit errors, commit detail parsing, large patch truncation, and digest formatting.
+   - `main_test.go`: Workflow validation and zero-commit handling using mock repository, preserving backward compatibility adapters.
 
 ---
 

@@ -8,7 +8,58 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"genkit-github-summary/github"
+	"github.com/firebase/genkit/go/genkit"
 )
+
+// Backward-compatible adapters for existing tests targeting low-level HTTP and parsing helpers
+var parseNextPageURL = github.ParseNextPageURL
+
+func githubGet(ctx context.Context, url string) ([]byte, http.Header, error) {
+	repo := github.NewHTTPRepository()
+	return repo.Get(ctx, url)
+}
+
+// mockGithubRepository provides an in-memory test double satisfying github.Repository
+type mockGithubRepository struct {
+	commits []github.CommitDetail
+	err     error
+}
+
+func (m *mockGithubRepository) ListCommits(ctx context.Context, repo string, since, until time.Time) ([]github.CommitItem, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	var items []github.CommitItem
+	for _, c := range m.commits {
+		items = append(items, github.CommitItem{
+			SHA:     c.SHA,
+			Author:  c.Author,
+			Message: c.Message,
+		})
+	}
+	return items, nil
+}
+
+func (m *mockGithubRepository) GetCommit(ctx context.Context, repo string, sha string) (*github.CommitDetail, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	for _, c := range m.commits {
+		if c.SHA == sha {
+			return &c, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *mockGithubRepository) GetCommitsWithChanges(ctx context.Context, repo string, date time.Time) ([]github.CommitDetail, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.commits, nil
+}
 
 func TestParseNextPageURL(t *testing.T) {
 	tests := []struct {
@@ -116,5 +167,73 @@ func TestGithubGetRateLimitError(t *testing.T) {
 	}
 	if !strings.Contains(errMsg, "retry after 60 seconds") {
 		t.Errorf("expected retry-after in error message, got: %s", errMsg)
+	}
+}
+
+func TestDefineSummarizeCommitsFlow_Validation(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+	mockRepo := &mockGithubRepository{}
+	flow := DefineSummarizeCommitsFlow(g, mockRepo)
+
+	tests := []struct {
+		name      string
+		input     RepoCommitInput
+		errSubstr string
+	}{
+		{
+			name:      "empty repo",
+			input:     RepoCommitInput{Repo: "", Date: "2026-03-10"},
+			errSubstr: "compulsory input 'repo' must be in 'owner/repo' format",
+		},
+		{
+			name:      "missing slash in repo",
+			input:     RepoCommitInput{Repo: "invalid-repo", Date: "2026-03-10"},
+			errSubstr: "compulsory input 'repo' must be in 'owner/repo' format",
+		},
+		{
+			name:      "invalid date format",
+			input:     RepoCommitInput{Repo: "golang/go", Date: "10-03-2026"},
+			errSubstr: "compulsory input 'date' must be in YYYY-MM-DD format",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := flow.Run(ctx, tc.input)
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tc.errSubstr)
+			}
+			if !strings.Contains(err.Error(), tc.errSubstr) {
+				t.Errorf("expected error %q to contain %q", err.Error(), tc.errSubstr)
+			}
+		})
+	}
+}
+
+func TestDefineSummarizeCommitsFlow_NoCommits(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+	mockRepo := &mockGithubRepository{
+		commits: nil, // 0 commits found
+	}
+	flow := DefineSummarizeCommitsFlow(g, mockRepo)
+
+	output, err := flow.Run(ctx, RepoCommitInput{
+		Repo: "golang/go",
+		Date: "2026-03-10",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if output.CommitCount != 0 {
+		t.Errorf("expected CommitCount 0, got %d", output.CommitCount)
+	}
+	if output.Summary != "No commits found on this date." {
+		t.Errorf("expected no commits summary message, got %q", output.Summary)
+	}
+	if output.Repo != "golang/go" {
+		t.Errorf("expected repo 'golang/go', got %q", output.Repo)
 	}
 }

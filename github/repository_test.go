@@ -1,0 +1,357 @@
+package github
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseNextPageURL(t *testing.T) {
+	tests := []struct {
+		name       string
+		linkHeader string
+		expected   string
+	}{
+		{
+			name:       "empty link header",
+			linkHeader: "",
+			expected:   "",
+		},
+		{
+			name:       "single next link",
+			linkHeader: `<https://api.github.com/repositories/123/commits?page=2>; rel="next"`,
+			expected:   "https://api.github.com/repositories/123/commits?page=2",
+		},
+		{
+			name: "multiple links including next",
+			linkHeader: `<https://api.github.com/repositories/123/commits?page=1>; rel="prev", ` +
+				`<https://api.github.com/repositories/123/commits?page=3>; rel="next", ` +
+				`<https://api.github.com/repositories/123/commits?page=10>; rel="last"`,
+			expected: "https://api.github.com/repositories/123/commits?page=3",
+		},
+		{
+			name: "last page with no next link",
+			linkHeader: `<https://api.github.com/repositories/123/commits?page=9>; rel="prev", ` +
+				`<https://api.github.com/repositories/123/commits?page=10>; rel="last"`,
+			expected: "",
+		},
+		{
+			name:       "malformed link part",
+			linkHeader: `broken link without semicolons`,
+			expected:   "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			actual := ParseNextPageURL(tc.linkHeader)
+			if actual != tc.expected {
+				t.Errorf("expected %q, got %q", tc.expected, actual)
+			}
+		})
+	}
+}
+
+func TestHTTPRepository_Headers(t *testing.T) {
+	var receivedAccept, receivedVersion, receivedUA, receivedAuth string
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedAccept = r.Header.Get("Accept")
+		receivedVersion = r.Header.Get("X-GitHub-Api-Version")
+		receivedUA = r.Header.Get("User-Agent")
+		receivedAuth = r.Header.Get("Authorization")
+
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"status":"ok"}`))
+	}))
+	defer ts.Close()
+
+	repo := NewHTTPRepository(
+		WithBaseURL(ts.URL),
+		WithToken("ghp_testtoken123"),
+		WithUserAgent("TestUserAgent/1.0"),
+		WithAPIVersion("2026-03-10"),
+		WithHTTPClient(ts.Client()),
+	)
+
+	ctx := context.Background()
+	body, headers, err := repo.Get(ctx, ts.URL+"/test")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if headers == nil {
+		t.Fatalf("expected non-nil headers")
+	}
+	if string(body) != `{"status":"ok"}` {
+		t.Errorf("unexpected body: %s", string(body))
+	}
+
+	if receivedAccept != "application/vnd.github+json" {
+		t.Errorf("expected Accept application/vnd.github+json, got %q", receivedAccept)
+	}
+	if receivedVersion != "2026-03-10" {
+		t.Errorf("expected X-GitHub-Api-Version 2026-03-10, got %q", receivedVersion)
+	}
+	if receivedUA != "TestUserAgent/1.0" {
+		t.Errorf("expected User-Agent TestUserAgent/1.0, got %q", receivedUA)
+	}
+	if receivedAuth != "Bearer ghp_testtoken123" {
+		t.Errorf("expected Authorization Bearer ghp_testtoken123, got %q", receivedAuth)
+	}
+}
+
+func TestHTTPRepository_RateLimitError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Ratelimit-Remaining", "0")
+		w.Header().Set("X-Ratelimit-Reset", fmt.Sprintf("%d", time.Now().Add(10*time.Minute).Unix()))
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+		w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+	}))
+	defer ts.Close()
+
+	repo := NewHTTPRepository(
+		WithBaseURL(ts.URL),
+		WithHTTPClient(ts.Client()),
+	)
+
+	ctx := context.Background()
+	_, _, err := repo.Get(ctx, ts.URL+"/rate-limit-test")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	errMsg := err.Error()
+	if !strings.Contains(errMsg, "GitHub API rate limit exceeded (429)") {
+		t.Errorf("expected rate limit error message, got: %s", errMsg)
+	}
+	if !strings.Contains(errMsg, "retry after 60 seconds") {
+		t.Errorf("expected retry-after in error message, got: %s", errMsg)
+	}
+}
+
+func TestHTTPRepository_ListCommits_Pagination(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.RawQuery, "page=2") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`[
+				{
+					"sha": "sha-page2",
+					"commit": {
+						"author": null,
+						"message": "Commit on page 2"
+					}
+				}
+			]`))
+			return
+		}
+
+		// Page 1
+		w.Header().Set("Link", fmt.Sprintf(`<%s/repos/test/repo/commits?page=2>; rel="next"`, ts.URL))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`[
+			{
+				"sha": "sha-page1",
+				"commit": {
+					"author": {
+						"name": "Alice",
+						"date": "2026-03-10T12:00:00Z"
+					},
+					"message": "Commit on page 1"
+				}
+			}
+		]`))
+	}))
+	defer ts.Close()
+
+	repo := NewHTTPRepository(
+		WithBaseURL(ts.URL),
+		WithHTTPClient(ts.Client()),
+	)
+
+	commits, err := repo.ListCommits(context.Background(), "test/repo", time.Now().Add(-24*time.Hour), time.Now())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(commits) != 2 {
+		t.Fatalf("expected 2 commits across pages, got %d", len(commits))
+	}
+	if commits[0].SHA != "sha-page1" || commits[0].Author.Name != "Alice" {
+		t.Errorf("unexpected first commit: %+v", commits[0])
+	}
+	if commits[1].SHA != "sha-page2" || commits[1].Author.Name != "" {
+		t.Errorf("unexpected second commit (expected null author handling): %+v", commits[1])
+	}
+}
+
+func TestHTTPRepository_GetCommit(t *testing.T) {
+	largePatch := strings.Repeat("A", 2500)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(fmt.Sprintf(`{
+			"sha": "1234567890abcdef",
+			"commit": {
+				"author": { "name": "Bob", "date": "2026-03-10T10:00:00Z" },
+				"message": "Add feature"
+			},
+			"files": [
+				{
+					"filename": "bigfile.go",
+					"status": "modified",
+					"additions": 100,
+					"deletions": 5,
+					"patch": "%s"
+				},
+				{
+					"filename": "binary.png",
+					"status": "added",
+					"additions": 0,
+					"deletions": 0,
+					"patch": ""
+				}
+			]
+		}`, largePatch)))
+	}))
+	defer ts.Close()
+
+	repo := NewHTTPRepository(
+		WithBaseURL(ts.URL),
+		WithHTTPClient(ts.Client()),
+	)
+
+	detail, err := repo.GetCommit(context.Background(), "owner/repo", "1234567890abcdef")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if detail.SHA != "1234567890abcdef" {
+		t.Errorf("expected SHA 1234567890abcdef, got %s", detail.SHA)
+	}
+	if detail.ShortSHA() != "1234567" {
+		t.Errorf("expected ShortSHA 1234567, got %s", detail.ShortSHA())
+	}
+	if detail.Author.Name != "Bob" {
+		t.Errorf("expected author Bob, got %s", detail.Author.Name)
+	}
+	if len(detail.Files) != 2 {
+		t.Fatalf("expected 2 files, got %d", len(detail.Files))
+	}
+	if !strings.HasSuffix(detail.Files[0].Patch, "... [patch truncated]") {
+		t.Errorf("expected large patch to be truncated, got length: %d", len(detail.Files[0].Patch))
+	}
+	if detail.Files[1].Patch != "[no patch available - binary or unmodified]" {
+		t.Errorf("expected empty patch fallback, got: %s", detail.Files[1].Patch)
+	}
+}
+
+func TestHTTPRepository_GetCommitsWithChanges(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+
+		if strings.Contains(r.URL.Path, "/commits/c1") {
+			w.Write([]byte(`{
+				"sha": "c1",
+				"commit": { "author": { "name": "Dev 1" }, "message": "feat: init" },
+				"files": [ { "filename": "main.go", "status": "added", "additions": 10, "deletions": 0, "patch": "+package main" } ]
+			}`))
+			return
+		}
+
+		// List commits endpoint
+		w.Write([]byte(`[
+			{
+				"sha": "c1",
+				"commit": { "author": { "name": "Dev 1" }, "message": "feat: init" }
+			}
+		]`))
+	}))
+	defer ts.Close()
+
+	repo := NewHTTPRepository(
+		WithBaseURL(ts.URL),
+		WithHTTPClient(ts.Client()),
+	)
+
+	targetDate, _ := time.Parse("2006-01-02", "2026-03-10")
+	details, err := repo.GetCommitsWithChanges(context.Background(), "owner/repo", targetDate)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(details) != 1 {
+		t.Fatalf("expected 1 commit detail, got %d", len(details))
+	}
+	if details[0].SHA != "c1" {
+		t.Errorf("expected SHA c1, got %s", details[0].SHA)
+	}
+	if len(details[0].Files) != 1 || details[0].Files[0].Filename != "main.go" {
+		t.Errorf("expected 1 file (main.go), got %+v", details[0].Files)
+	}
+}
+
+func TestFormatCommitsDigest(t *testing.T) {
+	t.Run("empty list", func(t *testing.T) {
+		digest := FormatCommitsDigest(nil)
+		if digest != "" {
+			t.Errorf("expected empty string for nil commits, got %q", digest)
+		}
+	})
+
+	t.Run("formatted output with commits", func(t *testing.T) {
+		commits := []CommitDetail{
+			{
+				SHA:     "abcdef123456",
+				Author:  CommitAuthor{Name: "Alice"},
+				Message: "First commit",
+				Files: []FileChange{
+					{
+						Filename:  "pkg/app.go",
+						Status:    "modified",
+						Additions: 5,
+						Deletions: 2,
+						Patch:     "@@ -1,2 +1,5 @@",
+					},
+				},
+			},
+			{
+				SHA:     "1234",
+				Author:  CommitAuthor{Name: ""}, // Unknown Author fallback
+				Message: "Short SHA commit",
+				Files: []FileChange{
+					{
+						Filename:  "doc.md",
+						Status:    "added",
+						Additions: 10,
+						Deletions: 0,
+						Patch:     "",
+					},
+				},
+			},
+		}
+
+		digest := FormatCommitsDigest(commits)
+		if !strings.Contains(digest, "Total Commits Found: 2") {
+			t.Errorf("expected total commits count in digest, got:\n%s", digest)
+		}
+		if !strings.Contains(digest, "--- Commit #1 (abcdef1) by Alice ---") {
+			t.Errorf("expected short SHA and author in commit 1, got:\n%s", digest)
+		}
+		if !strings.Contains(digest, "--- Commit #2 (1234) by Unknown Author ---") {
+			t.Errorf("expected fallback author in commit 2, got:\n%s", digest)
+		}
+		if !strings.Contains(digest, "[no patch available - binary or unmodified]") {
+			t.Errorf("expected no patch available fallback, got:\n%s", digest)
+		}
+	})
+}
