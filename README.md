@@ -1,0 +1,105 @@
+# GithubGenkitWorkflow
+
+An AI-driven workflow built in Go using [Firebase Genkit](https://github.com/firebase/genkit) and Google Gemini to fetch GitHub commits and code diffs for a specific date, summarize repository activity (high-level executive or detailed technical summary), and optionally output results to Markdown.
+
+---
+
+## 📖 Learnings from the Latest GitHub REST API Documentation
+
+Reviewing the official [GitHub REST API documentation](https://docs.github.com/en/rest) and breaking changes changelogs revealed several critical operational requirements and best practices:
+
+### 1. Calendar-Based API Versioning
+* **Version Format:** GitHub uses calendar dates (`YYYY-MM-DD`) for API versions.
+* **Current Versions:** As of 2026, the latest supported API version is **`2026-03-10`**, alongside the baseline `2022-11-28` version.
+* **Header Specification:** Integrations must pass the `X-GitHub-Api-Version` HTTP header (e.g., `X-GitHub-Api-Version: 2026-03-10`). Omitting this header falls back to `2022-11-28`, which risks breaking if older versions reach deprecation / sunset (resulting in `410 Gone`).
+
+### 2. Mandatory `User-Agent` Header
+* Every request to the GitHub REST API **must** include a valid `User-Agent` header identifying the application or user.
+* Requests without a `User-Agent` are actively blocked by GitHub servers with an HTTP `403 Forbidden` response.
+* GitHub recommends using your application name or GitHub handle (e.g., `GithubGenkitWorkflow/1.0`).
+
+### 3. Recommended Media Type
+* The standard and recommended `Accept` header for GitHub REST endpoints is `application/vnd.github+json`.
+
+### 4. REST API Pagination via `Link` Headers
+* Endpoints returning collections (such as `GET /repos/{owner}/{repo}/commits`) paginate results with a maximum `per_page` limit of `100`.
+* Rather than guessing page numbers, the API communicates available pages using RFC 5988 `Link` response headers:
+  ```http
+  Link: <https://api.github.com/repositories/123/commits?page=2>; rel="next", <https://api.github.com/repositories/123/commits?page=5>; rel="last"
+  ```
+* Reliable clients must parse the `Link` header and traverse `rel="next"` until no further page links are returned.
+
+### 5. Primary & Secondary Rate Limits
+* **Primary Limits:**
+  * Unauthenticated: 60 requests per hour (tied to IP).
+  * Authenticated (`GITHUB_TOKEN`): 5,000 requests per hour (or up to 15,000 for enterprise).
+* **Response Diagnostic Headers:**
+  * `x-ratelimit-limit`: Max allowed per hour.
+  * `x-ratelimit-remaining`: Remaining budget in the current window.
+  * `x-ratelimit-reset`: UTC epoch timestamp indicating when the window resets.
+  * `retry-after`: Seconds to wait before retrying (sent on secondary rate limits / HTTP 429).
+* Rate limits return HTTP `403` or `429`. Error handling should parse reset times and retry-after periods to give actionable diagnostics to the user.
+
+### 6. Response Schema Nuances
+* **Nullable Commit Authors:** In `GET /repos/{owner}/{repo}/commits` and `GET /repos/{owner}/{repo}/commits/{ref}`, the `commit.author` field can be `null` or omit names for non-standard commits.
+* **Diff Patches:** For binary files, large diffs, or commits touching more than 300 files, the `patch` property can be empty. Diffs should handle missing patches gracefully without crashing or bloating prompt windows.
+
+---
+
+## 🛠️ Changes Implemented
+
+Based on these findings, the following updates were introduced:
+
+1. **Explicit API Versioning & Header Configuration:**
+   - Defined `githubAPIVersion = "2026-03-10"` and `githubAPIBaseURL = "https://api.github.com"`.
+   - Configured `githubGet` to always send:
+     - `Accept: application/vnd.github+json`
+     - `X-GitHub-Api-Version: 2026-03-10`
+     - `User-Agent: GithubGenkitWorkflow/1.0` (configurable via `GITHUB_USER_AGENT` env var).
+     - `Authorization: Bearer <token>` (if `GITHUB_TOKEN` is present).
+
+2. **Full Commit Pagination Support:**
+   - Added `parseNextPageURL` to extract the `rel="next"` URL from the `Link` header.
+   - Refactored `fetchCommitsWithChanges` from a single-page fetch to a complete pagination loop, ensuring all commits on the target date are retrieved.
+
+3. **Rate Limit & Error Diagnostics:**
+   - Updated `githubGet` to inspect `X-Ratelimit-Reset` and `Retry-After` on HTTP `403` and `429` errors, providing human-readable reset timestamps in error messages.
+
+4. **Schema Safety:**
+   - Updated `ghCommitListItem` and `ghCommitDetail` author fields to pointers to handle null author payloads safely.
+   - Added fallback text (`[no patch available - binary or unmodified]`) for files lacking patch content.
+
+5. **Unit Test Suite:**
+   - Added `main_test.go` covering `parseNextPageURL`, header verification against mock servers, and rate limit error handling.
+
+---
+
+## 🚀 Setup & Usage
+
+### Prerequisites
+* Go 1.24+
+* Gemini API Key (`GEMINI_API_KEY`)
+* (Optional, but recommended) GitHub Token (`GITHUB_TOKEN`)
+
+### Environment Variables
+```bash
+export GEMINI_API_KEY="your-gemini-api-key"
+export GITHUB_TOKEN="ghp_yourPersonalAccessToken"     # Optional, increases rate limits
+export GITHUB_USER_AGENT="YourAppOrUsername/1.0"      # Optional, defaults to GithubGenkitWorkflow/1.0
+```
+
+### Run the Application
+```bash
+go run main.go
+```
+
+When prompted:
+1. Enter repository in `owner/repo` format (e.g., `golang/go`).
+2. Enter target date in `YYYY-MM-DD` format (e.g., `2026-03-15`).
+3. Choose summary mode (`short` executive summary or `detailed` technical review).
+4. Optionally choose whether to export the output to a markdown file.
+
+### Run Tests
+```bash
+go test -v ./...
+```

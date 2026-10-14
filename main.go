@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,11 +34,18 @@ type WorkflowOutput struct {
 	SavedFilePath string `json:"savedFilePath,omitempty"`
 }
 
+// GitHub API configuration based on latest GitHub REST API documentation
+const (
+	githubAPIBaseURL = "https://api.github.com"
+	githubAPIVersion = "2026-03-10" // Latest supported API version
+	githubDefaultUA  = "GithubGenkitWorkflow/1.0"
+)
+
 // Data structures for GitHub REST API responses
 type ghCommitListItem struct {
 	SHA    string `json:"sha"`
 	Commit struct {
-		Author struct {
+		Author *struct {
 			Name string    `json:"name"`
 			Date time.Time `json:"date"`
 		} `json:"author"`
@@ -49,7 +57,7 @@ type ghCommitDetail struct {
 	SHA    string `json:"sha"`
 	Commit struct {
 		Message string `json:"message"`
-		Author  struct {
+		Author  *struct {
 			Name string `json:"name"`
 		} `json:"author"`
 	} `json:"commit"`
@@ -230,30 +238,41 @@ Here are the commits and file diffs for that date:
 
 // fetchCommitsWithChanges queries the GitHub API for all commits on the target date
 // and fetches the individual file changes (diffs/patches) for each commit.
+// It supports GitHub REST API pagination by following the Link header (rel="next").
 func fetchCommitsWithChanges(ctx context.Context, repo string, date time.Time) (string, error) {
 	since := date.UTC().Format(time.RFC3339)
 	until := date.UTC().Add(24*time.Hour - time.Second).Format(time.RFC3339)
 
-	listURL := fmt.Sprintf("https://api.github.com/repos/%s/commits?since=%s&until=%s&per_page=100", repo, since, until)
-	body, err := githubGet(ctx, listURL)
-	if err != nil {
-		return "", err
+	nextURL := fmt.Sprintf("%s/repos/%s/commits?since=%s&until=%s&per_page=100", githubAPIBaseURL, repo, since, until)
+	var allCommits []ghCommitListItem
+
+	// Paginate through all commits for the date following standard GitHub Link headers
+	for nextURL != "" {
+		body, headers, err := githubGet(ctx, nextURL)
+		if err != nil {
+			return "", err
+		}
+
+		var pageCommits []ghCommitListItem
+		if err := json.Unmarshal(body, &pageCommits); err != nil {
+			return "", fmt.Errorf("failed to parse commits list: %w", err)
+		}
+		allCommits = append(allCommits, pageCommits...)
+
+		linkHeader := headers.Get("Link")
+		nextURL = parseNextPageURL(linkHeader)
 	}
 
-	var commits []ghCommitListItem
-	if err := json.Unmarshal(body, &commits); err != nil {
-		return "", fmt.Errorf("failed to parse commits list: %w", err)
-	}
-	if len(commits) == 0 {
+	if len(allCommits) == 0 {
 		return "", nil
 	}
 
 	var builder strings.Builder
-	fmt.Fprintf(&builder, "Total Commits Found: %d\n\n", len(commits))
+	fmt.Fprintf(&builder, "Total Commits Found: %d\n\n", len(allCommits))
 
-	for i, c := range commits {
-		detailURL := fmt.Sprintf("https://api.github.com/repos/%s/commits/%s", repo, c.SHA)
-		detailBody, err := githubGet(ctx, detailURL)
+	for i, c := range allCommits {
+		detailURL := fmt.Sprintf("%s/repos/%s/commits/%s", githubAPIBaseURL, repo, c.SHA)
+		detailBody, _, err := githubGet(ctx, detailURL)
 		if err != nil {
 			return "", err
 		}
@@ -263,13 +282,25 @@ func fetchCommitsWithChanges(ctx context.Context, repo string, date time.Time) (
 			return "", fmt.Errorf("failed to parse commit detail for %s: %w", c.SHA, err)
 		}
 
+		authorName := "Unknown Author"
+		if detail.Commit.Author != nil && detail.Commit.Author.Name != "" {
+			authorName = detail.Commit.Author.Name
+		}
+
+		shaShort := detail.SHA
+		if len(shaShort) > 7 {
+			shaShort = shaShort[:7]
+		}
+
 		fmt.Fprintf(&builder, "--- Commit #%d (%s) by %s ---\nMessage: %s\nFiles Changed:\n",
-			i+1, detail.SHA[:7], detail.Commit.Author.Name, detail.Commit.Message)
+			i+1, shaShort, authorName, detail.Commit.Message)
 
 		for _, f := range detail.Files {
 			patch := f.Patch
-			// Truncate overly huge patches to stay within reasonable token budgets
-			if len(patch) > 2000 {
+			if patch == "" {
+				patch = "[no patch available - binary or unmodified]"
+			} else if len(patch) > 2000 {
+				// Truncate overly huge patches to stay within reasonable token budgets
 				patch = patch[:2000] + "\n... [patch truncated]"
 			}
 			fmt.Fprintf(&builder, "  * %s (%s: +%d / -%d)\n    Diff:\n%s\n",
@@ -281,27 +312,83 @@ func fetchCommitsWithChanges(ctx context.Context, repo string, date time.Time) (
 	return builder.String(), nil
 }
 
-func githubGet(ctx context.Context, url string) ([]byte, error) {
+// githubGet executes an HTTP GET request to GitHub REST API with latest required headers:
+// - Accept: application/vnd.github+json
+// - X-GitHub-Api-Version: 2026-03-10
+// - User-Agent: GithubGenkitWorkflow/1.0
+// - Authorization: Bearer <token> (if GITHUB_TOKEN is set)
+func githubGet(ctx context.Context, url string) ([]byte, http.Header, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
+
+	ua := os.Getenv("GITHUB_USER_AGENT")
+	if ua == "" {
+		ua = githubDefaultUA
+	}
+	req.Header.Set("User-Agent", ua)
+
 	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		errBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("GitHub API error (%d): %s", resp.StatusCode, string(errBody))
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, resp.Header, fmt.Errorf("failed to read response body: %w", err)
 	}
-	return io.ReadAll(resp.Body)
+
+	if resp.StatusCode != http.StatusOK {
+		// Provide enhanced error reporting including rate limit diagnostics if applicable
+		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+			rateLimitRemaining := resp.Header.Get("X-Ratelimit-Remaining")
+			rateLimitReset := resp.Header.Get("X-Ratelimit-Reset")
+			retryAfter := resp.Header.Get("Retry-After")
+			var resetInfo string
+			if rateLimitReset != "" {
+				if resetEpoch, parseErr := strconv.ParseInt(rateLimitReset, 10, 64); parseErr == nil {
+					resetTime := time.Unix(resetEpoch, 0).UTC().Format(time.RFC3339)
+					resetInfo = fmt.Sprintf(" (rate limit resets at %s)", resetTime)
+				}
+			}
+			if retryAfter != "" {
+				resetInfo += fmt.Sprintf(" (retry after %s seconds)", retryAfter)
+			}
+			return nil, resp.Header, fmt.Errorf("GitHub API rate limit exceeded (%d): %s%s, remaining: %s",
+				resp.StatusCode, string(body), resetInfo, rateLimitRemaining)
+		}
+		return nil, resp.Header, fmt.Errorf("GitHub API error (%d): %s", resp.StatusCode, string(body))
+	}
+	return body, resp.Header, nil
+}
+
+// parseNextPageURL extracts the URL for rel="next" from the GitHub REST API Link header.
+func parseNextPageURL(linkHeader string) string {
+	if linkHeader == "" {
+		return ""
+	}
+	for _, part := range strings.Split(linkHeader, ",") {
+		section := strings.Split(strings.TrimSpace(part), ";")
+		if len(section) < 2 {
+			continue
+		}
+		urlPart := strings.Trim(section[0], "<> ")
+		for _, param := range section[1:] {
+			param = strings.TrimSpace(param)
+			if param == `rel="next"` {
+				return urlPart
+			}
+		}
+	}
+	return ""
 }
 
 func askUserPreferences(repo, date string) (UserPreferences, error) {
