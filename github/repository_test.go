@@ -176,7 +176,7 @@ func TestHTTPRepository_ListCommits_Pagination(t *testing.T) {
 		WithHTTPClient(ts.Client()),
 	)
 
-	commits, err := repo.ListCommits(context.Background(), "test/repo", time.Now().Add(-24*time.Hour), time.Now())
+	commits, err := repo.ListCommits(context.Background(), "test/repo", "", time.Now().Add(-24*time.Hour), time.Now())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -284,7 +284,7 @@ func TestHTTPRepository_GetCommitsWithChanges(t *testing.T) {
 	)
 
 	targetDate, _ := time.Parse("2006-01-02", "2026-03-10")
-	details, err := repo.GetCommitsWithChanges(context.Background(), "owner/repo", targetDate)
+	details, err := repo.GetCommitsWithChanges(context.Background(), "owner/repo", "", targetDate)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -297,6 +297,98 @@ func TestHTTPRepository_GetCommitsWithChanges(t *testing.T) {
 	}
 	if len(details[0].Files) != 1 || details[0].Files[0].Filename != "main.go" {
 		t.Errorf("expected 1 file (main.go), got %+v", details[0].Files)
+	}
+}
+
+func TestHTTPRepository_ListCommits_Branch(t *testing.T) {
+	var capturedSHA string
+	var hasSHA bool
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hasSHA = r.URL.Query().Has("sha")
+		capturedSHA = r.URL.Query().Get("sha")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`[]`))
+	}))
+	defer ts.Close()
+
+	repo := NewHTTPRepository(
+		WithBaseURL(ts.URL),
+		WithHTTPClient(ts.Client()),
+	)
+
+	ctx := context.Background()
+	since := time.Now().Add(-24 * time.Hour)
+	until := time.Now()
+
+	// Case 1: Branch is specified
+	_, err := repo.ListCommits(ctx, "owner/repo", "feature-branch", since, until)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !hasSHA {
+		t.Errorf("expected 'sha' query parameter to be present")
+	}
+	if capturedSHA != "feature-branch" {
+		t.Errorf("expected sha 'feature-branch', got %q", capturedSHA)
+	}
+
+	// Case 2: Branch is empty (default branch)
+	_, err = repo.ListCommits(ctx, "owner/repo", "", since, until)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if hasSHA {
+		t.Errorf("expected 'sha' query parameter to be absent when branch is empty, got %q", capturedSHA)
+	}
+}
+
+func TestHTTPRepository_GetCommitsWithChanges_Branch(t *testing.T) {
+	var capturedBranchQuery string
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+
+		if strings.Contains(r.URL.Path, "/commits/branch-sha-1") {
+			w.Write([]byte(`{
+				"sha": "branch-sha-1",
+				"commit": { "author": { "name": "Dev Branch" }, "message": "feat: branch commit" },
+				"files": [ { "filename": "feature.go", "status": "added", "additions": 5, "deletions": 0, "patch": "+package feature" } ]
+			}`))
+			return
+		}
+
+		capturedBranchQuery = r.URL.Query().Get("sha")
+		w.Write([]byte(`[
+			{
+				"sha": "branch-sha-1",
+				"commit": { "author": { "name": "Dev Branch" }, "message": "feat: branch commit" }
+			}
+		]`))
+	}))
+	defer ts.Close()
+
+	repo := NewHTTPRepository(
+		WithBaseURL(ts.URL),
+		WithHTTPClient(ts.Client()),
+	)
+
+	targetDate, _ := time.Parse("2006-01-02", "2026-03-10")
+	details, err := repo.GetCommitsWithChanges(context.Background(), "owner/repo", "v1.0-release", targetDate)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if capturedBranchQuery != "v1.0-release" {
+		t.Errorf("expected sha query param to be 'v1.0-release', got %q", capturedBranchQuery)
+	}
+	if len(details) != 1 {
+		t.Fatalf("expected 1 commit detail, got %d", len(details))
+	}
+	if details[0].SHA != "branch-sha-1" {
+		t.Errorf("expected SHA 'branch-sha-1', got %s", details[0].SHA)
 	}
 }
 

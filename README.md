@@ -71,14 +71,15 @@ Based on these findings, the following updates were introduced:
 
 5. **Idiomatic GitHub Repository Interface & Architecture Refactor:**
    - Extracted all GitHub REST API operations into a dedicated `github` package (`genkit-github-summary/github`).
-   - Defined `github.Repository` interface (`ListCommits`, `GetCommit`, `GetCommitsWithChanges`), decoupling HTTP transport, headers, and rate limiting from workflow and LLM prompting.
+   - Defined `github.Repository` interface (`ListCommits`, `GetCommit`, `GetCommitsWithChanges`), decoupling HTTP transport, headers, branch targeting, and rate limiting from workflow and LLM prompting.
+   - Supported branch-level commit filtering by propagating branch names to GitHub API's `sha` query parameter (defaulting to the repository's default branch when omitted).
    - Implemented `github.HTTPRepository` with functional options (`WithBaseURL`, `WithToken`, `WithUserAgent`, `WithAPIVersion`, `WithHTTPClient`) and compile-time interface verification.
    - Refactored `main.go` to accept `github.Repository` via dependency injection in `DefineSummarizeCommitsFlow`, simplifying `main.go` and enabling full unit testing of workflows using in-memory mock repositories without live network or API keys.
    - Separated presentation/formatting concerns via `github.FormatCommitsDigest`.
 
 6. **Unit Test Suites:**
-   - `github/repository_test.go`: Exhaustive tests covering pagination, Link header parsing, header injection, 429 rate limit errors, commit detail parsing, large patch truncation, and digest formatting.
-   - `main_test.go`: Workflow validation and zero-commit handling using mock repository, preserving backward compatibility adapters.
+   - `github/repository_test.go`: Exhaustive tests covering pagination, branch/ref targeting, Link header parsing, header injection, 429 rate limit errors, commit detail parsing, large patch truncation, and digest formatting.
+   - `main_test.go`: Workflow validation, branch propagation, and zero-commit handling using mock repository, preserving backward compatibility adapters.
 
 ---
 
@@ -103,9 +104,10 @@ go run main.go
 
 When prompted:
 1. Enter repository in `owner/repo` format (e.g., `golang/go`).
-2. Enter target date in `YYYY-MM-DD` format (e.g., `2026-03-15`).
-3. Choose summary mode (`short` executive summary or `detailed` technical review).
-4. Optionally choose whether to export the output to a markdown file.
+2. Enter branch name (e.g., `main`, or leave blank for default branch).
+3. Enter target date in `YYYY-MM-DD` format (e.g., `2026-03-15`).
+4. Choose summary mode (`short` executive summary or `detailed` technical review).
+5. Optionally choose whether to export the output to a markdown file.
 
 ### Run Tests
 ```bash

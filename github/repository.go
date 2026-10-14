@@ -16,15 +16,17 @@ import (
 // Decoupling GitHub HTTP operations behind this interface increases testability,
 // maintainability, and readability by isolating API concerns from business logic.
 type Repository interface {
-	// ListCommits retrieves commits for a repository within the specified date/time window.
+	// ListCommits retrieves commits for a repository and branch within the specified date/time window.
+	// If branch is empty, the repository's default branch is used.
 	// It automatically traverses pagination via GitHub Link headers.
-	ListCommits(ctx context.Context, repo string, since, until time.Time) ([]CommitItem, error)
+	ListCommits(ctx context.Context, repo string, branch string, since, until time.Time) ([]CommitItem, error)
 
 	// GetCommit retrieves detailed commit information, including changed files and diff patches.
 	GetCommit(ctx context.Context, repo string, sha string) (*CommitDetail, error)
 
-	// GetCommitsWithChanges retrieves all commits along with their file changes for a specific date.
-	GetCommitsWithChanges(ctx context.Context, repo string, date time.Time) ([]CommitDetail, error)
+	// GetCommitsWithChanges retrieves all commits along with their file changes for a specific date and branch.
+	// If branch is empty, the repository's default branch is used.
+	GetCommitsWithChanges(ctx context.Context, repo string, branch string, date time.Time) ([]CommitDetail, error)
 }
 
 // HTTPRepository is the default implementation of Repository using the official GitHub REST API.
@@ -54,8 +56,12 @@ func NewHTTPRepository(opts ...Option) *HTTPRepository {
 }
 
 // ListCommits fetches all commits within the given time range, handling Link header pagination.
-func (r *HTTPRepository) ListCommits(ctx context.Context, repo string, since, until time.Time) ([]CommitItem, error) {
+// If branch is specified, commits are listed starting from that branch or ref; otherwise the default branch is used.
+func (r *HTTPRepository) ListCommits(ctx context.Context, repo string, branch string, since, until time.Time) ([]CommitItem, error) {
 	params := url.Values{}
+	if branch != "" {
+		params.Set("sha", branch)
+	}
 	params.Set("since", since.UTC().Format(time.RFC3339))
 	params.Set("until", until.UTC().Format(time.RFC3339))
 	params.Set("per_page", "100")
@@ -139,12 +145,12 @@ func (r *HTTPRepository) GetCommit(ctx context.Context, repo string, sha string)
 	return detail, nil
 }
 
-// GetCommitsWithChanges queries all commits for a given date and fetches individual file changes.
-func (r *HTTPRepository) GetCommitsWithChanges(ctx context.Context, repo string, date time.Time) ([]CommitDetail, error) {
+// GetCommitsWithChanges queries all commits for a given date and branch, and fetches individual file changes.
+func (r *HTTPRepository) GetCommitsWithChanges(ctx context.Context, repo string, branch string, date time.Time) ([]CommitDetail, error) {
 	since := date.UTC()
 	until := date.UTC().Add(24*time.Hour - time.Second)
 
-	commits, err := r.ListCommits(ctx, repo, since, until)
+	commits, err := r.ListCommits(ctx, repo, branch, since, until)
 	if err != nil {
 		return nil, err
 	}
@@ -166,8 +172,8 @@ func (r *HTTPRepository) GetCommitsWithChanges(ctx context.Context, repo string,
 }
 
 // FetchCommitsWithChanges is an alias for GetCommitsWithChanges.
-func (r *HTTPRepository) FetchCommitsWithChanges(ctx context.Context, repo string, date time.Time) ([]CommitDetail, error) {
-	return r.GetCommitsWithChanges(ctx, repo, date)
+func (r *HTTPRepository) FetchCommitsWithChanges(ctx context.Context, repo string, branch string, date time.Time) ([]CommitDetail, error) {
+	return r.GetCommitsWithChanges(ctx, repo, branch, date)
 }
 
 // Get executes an authenticated HTTP GET request against the GitHub API.

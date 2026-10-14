@@ -23,11 +23,14 @@ func githubGet(ctx context.Context, url string) ([]byte, http.Header, error) {
 
 // mockGithubRepository provides an in-memory test double satisfying github.Repository
 type mockGithubRepository struct {
-	commits []github.CommitDetail
-	err     error
+	commits    []github.CommitDetail
+	err        error
+	lastRepo   string
+	lastBranch string
+	lastDate   time.Time
 }
 
-func (m *mockGithubRepository) ListCommits(ctx context.Context, repo string, since, until time.Time) ([]github.CommitItem, error) {
+func (m *mockGithubRepository) ListCommits(ctx context.Context, repo string, branch string, since, until time.Time) ([]github.CommitItem, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -54,7 +57,10 @@ func (m *mockGithubRepository) GetCommit(ctx context.Context, repo string, sha s
 	return nil, nil
 }
 
-func (m *mockGithubRepository) GetCommitsWithChanges(ctx context.Context, repo string, date time.Time) ([]github.CommitDetail, error) {
+func (m *mockGithubRepository) GetCommitsWithChanges(ctx context.Context, repo string, branch string, date time.Time) ([]github.CommitDetail, error) {
+	m.lastRepo = repo
+	m.lastBranch = branch
+	m.lastDate = date
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -235,5 +241,36 @@ func TestDefineSummarizeCommitsFlow_NoCommits(t *testing.T) {
 	}
 	if output.Repo != "golang/go" {
 		t.Errorf("expected repo 'golang/go', got %q", output.Repo)
+	}
+}
+
+func TestDefineSummarizeCommitsFlow_WithBranch(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+	mockRepo := &mockGithubRepository{
+		commits: nil,
+	}
+	flow := DefineSummarizeCommitsFlow(g, mockRepo)
+
+	output, err := flow.Run(ctx, RepoCommitInput{
+		Repo:   "golang/go",
+		Branch: "dev.boringcrypto",
+		Date:   "2026-03-10",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if mockRepo.lastRepo != "golang/go" {
+		t.Errorf("expected repo 'golang/go', got %q", mockRepo.lastRepo)
+	}
+	if mockRepo.lastBranch != "dev.boringcrypto" {
+		t.Errorf("expected branch 'dev.boringcrypto', got %q", mockRepo.lastBranch)
+	}
+	if output.Branch != "dev.boringcrypto" {
+		t.Errorf("expected output branch 'dev.boringcrypto', got %q", output.Branch)
+	}
+	if output.CommitCount != 0 {
+		t.Errorf("expected CommitCount 0, got %d", output.CommitCount)
 	}
 }
