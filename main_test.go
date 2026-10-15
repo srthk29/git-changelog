@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -486,5 +488,374 @@ func TestBuildSummaryPrompt(t *testing.T) {
 			t.Errorf("expected single date formatting, got:\n%s", prompt)
 		}
 	})
+}
+
+func TestValidateAndNormalizeInput(t *testing.T) {
+	t.Run("valid input with dates and whitespace", func(t *testing.T) {
+		input := RepoCommitInput{
+			Repo:        "  golang/go  ",
+			Branch:      "  dev.boringcrypto  ",
+			StartDate:   " 2026-03-10 ",
+			EndDate:     " 2026-03-15 ",
+			SummaryMode: " detailed ",
+		}
+		dates, err := ValidateAndNormalizeInput(&input)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if input.Repo != "golang/go" {
+			t.Errorf("expected repo trimmed, got %q", input.Repo)
+		}
+		if input.Branch != "dev.boringcrypto" {
+			t.Errorf("expected branch trimmed, got %q", input.Branch)
+		}
+		if input.StartDate != "2026-03-10" {
+			t.Errorf("expected startDate trimmed, got %q", input.StartDate)
+		}
+		if input.EndDate != "2026-03-15" {
+			t.Errorf("expected endDate trimmed, got %q", input.EndDate)
+		}
+		if input.SummaryMode != "detailed" {
+			t.Errorf("expected summaryMode trimmed, got %q", input.SummaryMode)
+		}
+		expectedSince, _ := time.Parse(time.RFC3339, "2026-03-10T00:00:00Z")
+		expectedUntil, _ := time.Parse(time.RFC3339, "2026-03-15T23:59:59Z")
+		if !dates.Since.Equal(expectedSince) {
+			t.Errorf("expected since %v, got %v", expectedSince, dates.Since)
+		}
+		if !dates.Until.Equal(expectedUntil) {
+			t.Errorf("expected until %v, got %v", expectedUntil, dates.Until)
+		}
+	})
+
+	t.Run("default end date to today", func(t *testing.T) {
+		input := RepoCommitInput{
+			Repo:      "golang/go",
+			StartDate: "2026-03-10",
+		}
+		dates, err := ValidateAndNormalizeInput(&input)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		expectedEndDate := time.Now().Format("2006-01-02")
+		if input.EndDate != expectedEndDate {
+			t.Errorf("expected endDate to default to %q, got %q", expectedEndDate, input.EndDate)
+		}
+		if dates.Since.IsZero() || dates.Until.IsZero() {
+			t.Errorf("expected non-zero since/until dates")
+		}
+	})
+}
+
+func TestWorkflowHelpers(t *testing.T) {
+	t.Run("FormatRepoDesc", func(t *testing.T) {
+		if got := FormatRepoDesc("golang/go", ""); got != "golang/go" {
+			t.Errorf("expected 'golang/go', got %q", got)
+		}
+		if got := FormatRepoDesc("golang/go", "release-branch.go1.26"); got != "golang/go (branch: release-branch.go1.26)" {
+			t.Errorf("expected with branch, got %q", got)
+		}
+	})
+
+	t.Run("FormatDateDesc", func(t *testing.T) {
+		if got := FormatDateDesc("2026-10-12", "2026-10-12"); got != "on 2026-10-12" {
+			t.Errorf("expected 'on 2026-10-12', got %q", got)
+		}
+		if got := FormatDateDesc("2026-10-12", "2026-10-15"); got != "from 2026-10-12 to 2026-10-15" {
+			t.Errorf("expected 'from 2026-10-12 to 2026-10-15', got %q", got)
+		}
+	})
+
+	t.Run("FormatDateTag", func(t *testing.T) {
+		if got := FormatDateTag("2026-10-12", "2026-10-12"); got != "2026-10-12" {
+			t.Errorf("expected '2026-10-12', got %q", got)
+		}
+		if got := FormatDateTag("2026-10-12", "2026-10-15"); got != "2026-10-12_to_2026-10-15" {
+			t.Errorf("expected '2026-10-12_to_2026-10-15', got %q", got)
+		}
+	})
+
+	t.Run("GenerateSummaryFilename", func(t *testing.T) {
+		if got := GenerateSummaryFilename("golang/go", "", "2026-10-12", "2026-10-12"); got != "summary_golang_go_2026-10-12.md" {
+			t.Errorf("expected 'summary_golang_go_2026-10-12.md', got %q", got)
+		}
+		if got := GenerateSummaryFilename("golang/go", "feature/fast-gc", "2026-10-12", "2026-10-15"); got != "summary_golang_go_feature_fast-gc_2026-10-12_to_2026-10-15.md" {
+			t.Errorf("expected 'summary_golang_go_feature_fast-gc_2026-10-12_to_2026-10-15.md', got %q", got)
+		}
+	})
+
+	t.Run("GenerateEmptyCommitsSummary", func(t *testing.T) {
+		if got := GenerateEmptyCommitsSummary("2026-10-12", "2026-10-12"); got != "No commits found on this date." {
+			t.Errorf("expected single date message, got %q", got)
+		}
+		if got := GenerateEmptyCommitsSummary("2026-10-12", "2026-10-15"); got != "No commits found in the date range 2026-10-12 to 2026-10-15." {
+			t.Errorf("expected range message, got %q", got)
+		}
+	})
+}
+
+func TestResolvePreferences(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("programmatic input without prompter", func(t *testing.T) {
+		input := RepoCommitInput{
+			Repo:        "owner/repo",
+			StartDate:   "2026-10-12",
+			EndDate:     "2026-10-12",
+			SummaryMode: "detailed",
+			WriteToFile: true,
+		}
+		prefs, err := ResolvePreferences(ctx, input, 5, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if prefs.SummaryMode != "detailed" {
+			t.Errorf("expected 'detailed', got %q", prefs.SummaryMode)
+		}
+		if !prefs.WriteToFile {
+			t.Errorf("expected writeToFile true")
+		}
+		expectedFilename := "summary_owner_repo_2026-10-12.md"
+		if prefs.Filename != expectedFilename {
+			t.Errorf("expected filename %q, got %q", expectedFilename, prefs.Filename)
+		}
+	})
+
+	t.Run("programmatic input with custom filename", func(t *testing.T) {
+		input := RepoCommitInput{
+			Repo:        "owner/repo",
+			StartDate:   "2026-10-12",
+			EndDate:     "2026-10-12",
+			SummaryMode: "short",
+			WriteToFile: true,
+			Filename:    "custom_report.md",
+		}
+		prefs, err := ResolvePreferences(ctx, input, 3, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if prefs.Filename != "custom_report.md" {
+			t.Errorf("expected filename 'custom_report.md', got %q", prefs.Filename)
+		}
+	})
+
+	t.Run("delegates to prompter when SummaryMode is empty", func(t *testing.T) {
+		input := RepoCommitInput{
+			Repo:      "owner/repo",
+			Branch:    "develop",
+			StartDate: "2026-10-12",
+			EndDate:   "2026-10-14",
+		}
+		prompterCalled := false
+		customPrompter := func(repo, branch, startDate, endDate string, commitCount int) (UserPreferences, error) {
+			prompterCalled = true
+			if repo != "owner/repo" || branch != "develop" {
+				t.Errorf("unexpected repo/branch: %s/%s", repo, branch)
+			}
+			return UserPreferences{
+				SummaryMode: "short",
+				WriteToFile: false,
+			}, nil
+		}
+
+		prefs, err := ResolvePreferences(ctx, input, 2, customPrompter)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !prompterCalled {
+			t.Errorf("expected prompter to be called")
+		}
+		if prefs.SummaryMode != "short" {
+			t.Errorf("expected 'short', got %q", prefs.SummaryMode)
+		}
+	})
+}
+
+func TestDefineSummarizeCommitsFlow_WithCommits_Programmatic(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	mockRepo := &mockGithubRepository{
+		commits: []github.CommitDetail{
+			{
+				SHA:     "1d3ae6f7a8b9c0d1e2f3a4b5c6d7e8f901234567",
+				Author:  github.CommitAuthor{Name: "Developer", Date: time.Now()},
+				Message: "Implement new feature",
+			},
+		},
+	}
+
+	var capturedWrittenFile string
+	var capturedWrittenData []byte
+	mockWriter := func(filename string, data []byte, perm os.FileMode) error {
+		capturedWrittenFile = filename
+		capturedWrittenData = data
+		return nil
+	}
+
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		// Return text with bare SHA to verify EnsureCommitLinks runs
+		return "Summary: Commit 1d3ae6f7a8b9c0d1e2f3a4b5c6d7e8f901234567 implemented the feature.", nil
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, mockRepo,
+		WithSummaryGenerator(mockGenerator),
+		WithFileWriter(mockWriter),
+	)
+
+	output, err := flow.Run(ctx, RepoCommitInput{
+		Repo:        "owner/repo",
+		Branch:      "main",
+		StartDate:   "2026-10-15",
+		EndDate:     "2026-10-15",
+		SummaryMode: "detailed",
+		WriteToFile: true,
+	})
+	if err != nil {
+		t.Fatalf("unexpected flow error: %v", err)
+	}
+
+	if output.CommitCount != 1 {
+		t.Errorf("expected CommitCount 1, got %d", output.CommitCount)
+	}
+	if output.SummaryType != "detailed" {
+		t.Errorf("expected SummaryType detailed, got %q", output.SummaryType)
+	}
+	expectedLink := "[`1d3ae6f`](https://github.com/owner/repo/commit/1d3ae6f7a8b9c0d1e2f3a4b5c6d7e8f901234567)"
+	if !strings.Contains(output.Summary, expectedLink) {
+		t.Errorf("expected output.Summary to contain %q, got: %s", expectedLink, output.Summary)
+	}
+	expectedFilename := "summary_owner_repo_main_2026-10-15.md"
+	if output.SavedFilePath != expectedFilename {
+		t.Errorf("expected SavedFilePath %q, got %q", expectedFilename, output.SavedFilePath)
+	}
+	if capturedWrittenFile != expectedFilename {
+		t.Errorf("expected written file %q, got %q", expectedFilename, capturedWrittenFile)
+	}
+	if string(capturedWrittenData) != output.Summary {
+		t.Errorf("expected written data to match output.Summary")
+	}
+}
+
+func TestDefineSummarizeCommitsFlow_WithCommits_Prompter(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	mockRepo := &mockGithubRepository{
+		commits: []github.CommitDetail{
+			{
+				SHA:     "abcdef1234567890abcdef1234567890abcdef12",
+				Author:  github.CommitAuthor{Name: "Tester", Date: time.Now()},
+				Message: "Fix issue",
+			},
+		},
+	}
+
+	prompterCalled := false
+	mockPrompter := func(repo, branch, startDate, endDate string, commitCount int) (UserPreferences, error) {
+		prompterCalled = true
+		if commitCount != 1 {
+			t.Errorf("expected commitCount 1, got %d", commitCount)
+		}
+		return UserPreferences{
+			SummaryMode: "short",
+			WriteToFile: false,
+		}, nil
+	}
+
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		return "Short summary: fixed issue.", nil
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, mockRepo,
+		WithPreferencePrompter(mockPrompter),
+		WithSummaryGenerator(mockGenerator),
+	)
+
+	output, err := flow.Run(ctx, RepoCommitInput{
+		Repo:      "owner/repo",
+		StartDate: "2026-10-15",
+	})
+	if err != nil {
+		t.Fatalf("unexpected flow error: %v", err)
+	}
+
+	if !prompterCalled {
+		t.Errorf("expected prompter to be called when SummaryMode is empty")
+	}
+	if output.SummaryType != "short" {
+		t.Errorf("expected SummaryType 'short', got %q", output.SummaryType)
+	}
+	if output.SavedFilePath != "" {
+		t.Errorf("expected empty SavedFilePath, got %q", output.SavedFilePath)
+	}
+}
+
+func TestDefineSummarizeCommitsFlow_GeneratorError(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	mockRepo := &mockGithubRepository{
+		commits: []github.CommitDetail{
+			{SHA: "1234567", Message: "Test"},
+		},
+	}
+
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		return "", errors.New("ai service unavailable")
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, mockRepo,
+		WithSummaryGenerator(mockGenerator),
+	)
+
+	_, err := flow.Run(ctx, RepoCommitInput{
+		Repo:        "owner/repo",
+		StartDate:   "2026-10-15",
+		SummaryMode: "short",
+	})
+	if err == nil {
+		t.Fatal("expected generator error, got nil")
+	}
+	if !strings.Contains(err.Error(), "ai service unavailable") {
+		t.Errorf("expected error to contain 'ai service unavailable', got: %v", err)
+	}
+}
+
+func TestDefineSummarizeCommitsFlow_FileWriterError(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	mockRepo := &mockGithubRepository{
+		commits: []github.CommitDetail{
+			{SHA: "1234567", Message: "Test"},
+		},
+	}
+
+	mockWriter := func(filename string, data []byte, perm os.FileMode) error {
+		return errors.New("disk permission denied")
+	}
+
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		return "Summary ok", nil
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, mockRepo,
+		WithSummaryGenerator(mockGenerator),
+		WithFileWriter(mockWriter),
+	)
+
+	_, err := flow.Run(ctx, RepoCommitInput{
+		Repo:        "owner/repo",
+		StartDate:   "2026-10-15",
+		SummaryMode: "short",
+		WriteToFile: true,
+	})
+	if err == nil {
+		t.Fatal("expected file writer error, got nil")
+	}
+	if !strings.Contains(err.Error(), "failed to write summary file: disk permission denied") {
+		t.Errorf("expected error to contain disk permission denied, got: %v", err)
+	}
 }
 
