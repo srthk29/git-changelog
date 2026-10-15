@@ -134,6 +134,9 @@ func NewGitleaksScanner(path ...string) (*GitleaksScanner, error) {
 	return &GitleaksScanner{binaryPath: resolved}, nil
 }
 
+// Equivalent bash command:
+// echo "$DIFF_OR_MESSAGE" | gitleaks detect --pipe --report-format json --report-path - --no-banner --exit-code 0
+//
 // ScanPipe executes gitleaks detect --pipe against the provided raw text and returns detected secrets.
 func (g *GitleaksScanner) ScanPipe(ctx context.Context, input []byte) ([]DetectedSecret, error) {
 	if len(input) == 0 {

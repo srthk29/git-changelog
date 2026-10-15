@@ -18,6 +18,9 @@ import (
 // It allows injecting custom runners for testing without running actual git processes.
 type CommandRunner func(ctx context.Context, dir string, name string, args ...string) ([]byte, error)
 
+// Equivalent bash command:
+// (cd "$dir" && "$name" "$args...")
+//
 // DefaultCommandRunner executes commands via os/exec.
 func DefaultCommandRunner(ctx context.Context, dir string, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
@@ -102,6 +105,9 @@ func NewLocalRepositoryWithRunner(runner CommandRunner) *LocalGitRepository {
 	}
 }
 
+// Equivalent bash command:
+// git log --since="$since" --until="$until" --date=iso-strict --format="%x1e%H%x1f%an%x1f%aI%x1f%B" [branch]
+//
 // ListCommits retrieves commit items for a local repository and branch within the specified time window.
 func (r *LocalGitRepository) ListCommits(ctx context.Context, repo string, branch string, since, until time.Time) ([]CommitItem, error) {
 	cleanDir, err := ValidateGitDir(repo)
@@ -165,6 +171,12 @@ func (r *LocalGitRepository) ListCommits(ctx context.Context, repo string, branc
 	return items, nil
 }
 
+// Equivalent bash commands executed:
+// 1. Metadata: git log -n 1 --format="%H%x1f%an%x1f%aI%x1f%B" <sha>
+// 2. Status:   git diff-tree --root --no-commit-id --name-status -r <sha>
+// 3. Numstat:  git diff-tree --root --no-commit-id --numstat -r <sha>
+// 4. Patch:    git show --format= -p <sha> -- <filename>
+//
 // GetCommit retrieves detailed commit information, including changed files and diff patches from the local git repo.
 func (r *LocalGitRepository) GetCommit(ctx context.Context, repo string, sha string) (*CommitDetail, error) {
 	cleanDir, err := ValidateGitDir(repo)
