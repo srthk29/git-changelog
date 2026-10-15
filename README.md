@@ -90,10 +90,18 @@ Based on these findings, the following updates were introduced:
    - **Clickable Commit Links:** Every commit ID mentioned anywhere in the summary is linked to the exact GitHub commit page (`https://github.com/<owner>/<repo>/commit/<sha>`). This is enforced both via prompt engineering with commit URLs in `FormatCommitsDigest` and deterministically via `github.EnsureCommitLinks`, which converts backticked and bare hashes while preserving code blocks, URLs, and existing markdown links.
    - **Senior Engineer Resume Bullet Points:** A dedicated `### Resume Bullet Points (Senior Engineer Impact)` section at the bottom of detailed summaries provides bullet points ready to add to a senior engineer's resume, adhering to Google's X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]"), strong action verbs, and senior-level architectural/reliability/scalability criteria.
 
-9. **Unit Test Suites:**
+9. **Local Git Repository Support:**
+   - **Interactive Fetch Source Selection:** Prompts user at startup to select between Remote (GitHub REST API) and Local (local git repository on disk).
+   - **Local Git Repository Layer (`github/local.go`):** Implements `LocalGitRepository` satisfying the `github.Repository` interface using local `git` CLI operations (`git log`, `git show`, `git diff-tree`).
+   - **Robust Directory Validation:** `ValidateGitDir` verifies that the specified local path exists, is a directory, and contains a `.git` entry (handling `~` expansion and relative paths).
+   - **Commit Link Formatting:** In local repository mode, clickable GitHub commit URLs are omitted and commit hashes are formatted cleanly as inline code backticks (e.g., `` `1d3ae6f` ``), while remote mode continues to generate full GitHub commit hyperlinks.
+   - **Dependency Injection:** `DefineSummarizeCommitsFlow` accepts `WithLocalRepository` to inject custom or mocked local git repositories.
+
+10. **Unit Test Suites:**
    - `github/repository_test.go`: Exhaustive tests covering pagination, branch/ref targeting, date range querying (`GetCommitsWithChangesInRange`), Link header parsing, header injection, 429 rate limit errors, commit detail parsing, large patch truncation, and digest formatting with commit URLs.
    - `github/links_test.go`: Tests for `EnsureCommitLinks` (backticked SHA, bare SHA, full SHA, already-linked markdown links, raw URLs, code blocks, tables, edge cases) and `CommitURL`.
-   - `main_test.go`: Workflow validation (repo format, empty/invalid start dates, invalid end dates, date ordering), date range handling, automatic current-date end date defaulting, branch propagation, zero-commit handling, end-to-end commit flow execution via mock LLM generators and custom writers, prompter delegation, error propagation, helper unit tests, and prompt construction verification (`TestBuildSummaryPrompt`).
+   - `github/local_test.go`: Unit tests for `ValidateGitDir` (empty, non-existent, file path, missing `.git`, valid git dir) and mocked `LocalGitRepository` operations (`ListCommits`, `GetCommit`, `GetCommitsWithChangesInRange`).
+   - `main_test.go`: Workflow validation (repo format, empty/invalid start dates, invalid end dates, date ordering, local directory validation), date range handling, automatic current-date end date defaulting, branch propagation, zero-commit handling, end-to-end commit flow execution for remote and local modes via mock LLM generators and custom writers, prompter delegation, error propagation, helper unit tests, and prompt construction verification (`TestBuildSummaryPrompt`).
 
 ---
 
@@ -101,6 +109,7 @@ Based on these findings, the following updates were introduced:
 
 ### Prerequisites
 * Go 1.24+
+* Git CLI installed (for local repository fetch)
 * Gemini API Key (`GEMINI_API_KEY`)
 * (Optional, but recommended) GitHub Token (`GITHUB_TOKEN`)
 
@@ -117,8 +126,10 @@ go run main.go
 ```
 
 When prompted:
-1. Enter repository in `owner/repo` format (e.g., `golang/go`).
-2. Enter branch name (e.g., `main`, or leave blank for default branch).
+1. Choose fetch source: `[1] Remote (GitHub repository)` or `[2] Local (Git repository)`.
+2. Depending on the selected mode:
+   - **Remote**: Enter GitHub repository in `owner/repo` format (e.g., `golang/go`) and branch name (or leave blank for default branch).
+   - **Local**: Enter local repository directory path (e.g., `/path/to/myrepo` or `.`), which is validated for directory existence and `.git` presence, followed by branch name (or leave blank for current `HEAD`).
 3. Enter start date in `YYYY-MM-DD` format [required] (e.g., `2026-03-01`).
 4. Enter end date in `YYYY-MM-DD` format [optional] (leave blank to default to current date).
 5. Choose summary mode (`short` executive summary or `detailed` technical review).
@@ -128,3 +139,4 @@ When prompted:
 ```bash
 go test -v ./...
 ```
+
