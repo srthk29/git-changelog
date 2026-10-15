@@ -78,9 +78,16 @@ Based on these findings, the following updates were introduced:
    - Refactored `main.go` to accept `github.Repository` via dependency injection in `DefineSummarizeCommitsFlow`, simplifying `main.go` and enabling full unit testing of workflows using in-memory mock repositories without live network or API keys.
    - Separated presentation/formatting concerns via `github.FormatCommitsDigest`.
 
-6. **Unit Test Suites:**
-   - `github/repository_test.go`: Exhaustive tests covering pagination, branch/ref targeting, date range querying (`GetCommitsWithChangesInRange`), Link header parsing, header injection, 429 rate limit errors, commit detail parsing, large patch truncation, and digest formatting.
-   - `main_test.go`: Workflow validation (repo format, empty/invalid start dates, invalid end dates, date ordering), date range handling, automatic current-date end date defaulting, branch propagation, and zero-commit handling using mock repository.
+7. **Enhanced Summary & Senior Engineering Workflow:**
+   - **Mandatory Code Changes in Detailed Summary:** The detailed summary prompt requires concrete code snippets and diff blocks (in formatted markdown code blocks like `go` or `diff`) illustrating the exact code changes, function signatures, new structs, and logic changes directly from the patches.
+   - **3-4 Bullet Point TL;DR:** Detailed summaries begin immediately with a `### TL;DR` section providing exactly 3-4 high-impact bullet points capturing core highlights at a glance.
+   - **Clickable Commit Links:** Every commit ID mentioned anywhere in the summary is linked to the exact GitHub commit page (`https://github.com/<owner>/<repo>/commit/<sha>`). This is enforced both via prompt engineering with commit URLs in `FormatCommitsDigest` and deterministically via `github.EnsureCommitLinks`, which converts backticked and bare hashes while preserving code blocks, URLs, and existing markdown links.
+   - **Senior Engineer Resume Bullet Points:** A dedicated `### Resume Bullet Points (Senior Engineer Impact)` section at the bottom of detailed summaries provides bullet points ready to add to a senior engineer's resume, adhering to Google's X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]"), strong action verbs, and senior-level architectural/reliability/scalability criteria.
+
+8. **Unit Test Suites:**
+   - `github/repository_test.go`: Exhaustive tests covering pagination, branch/ref targeting, date range querying (`GetCommitsWithChangesInRange`), Link header parsing, header injection, 429 rate limit errors, commit detail parsing, large patch truncation, and digest formatting with commit URLs.
+   - `github/links_test.go`: Tests for `EnsureCommitLinks` (backticked SHA, bare SHA, full SHA, already-linked markdown links, raw URLs, code blocks, tables, edge cases) and `CommitURL`.
+   - `main_test.go`: Workflow validation (repo format, empty/invalid start dates, invalid end dates, date ordering), date range handling, automatic current-date end date defaulting, branch propagation, zero-commit handling using mock repository, and prompt construction verification (`TestBuildSummaryPrompt`).
 
 ---
 
