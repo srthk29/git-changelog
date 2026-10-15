@@ -122,9 +122,6 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository) *core.
 					Summary:     summaryMsg,
 				}, nil
 			}
-
-			commitsDigest := github.FormatCommitsDigest(commits)
-
 			// --- STEP 3A: Ask User for Summary Style & File Output Option ---
 			prefs, err := genkit.Run(ctx, "promptUserPreferences", func() (UserPreferences, error) {
 				return askUserPreferences(input.Repo, input.Branch, input.StartDate, input.EndDate, len(commits))
@@ -134,34 +131,7 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository) *core.
 			}
 
 			// --- STEP 3B: Generate Short or Detailed Summary via Gemini ---
-			var styleInstruction string
-			if prefs.SummaryMode == "detailed" {
-				styleInstruction = `Provide a comprehensive, detailed technical summary:
-- Group changes logically or commit-by-commit.
-- Explain what changed in each modified file and the architectural or functional impact.
-- Highlight notable additions, bug fixes, or refactorings.`
-			} else {
-				styleInstruction = `Provide a concise, high-level executive summary (3-5 bullet points maximum) capturing the core changes made without low-level file clutter.`
-			}
-
-			repoDesc := input.Repo
-			if input.Branch != "" {
-				repoDesc = fmt.Sprintf("%s (branch: %s)", input.Repo, input.Branch)
-			}
-
-			var dateDesc string
-			if input.StartDate == input.EndDate {
-				dateDesc = fmt.Sprintf("on %s", input.StartDate)
-			} else {
-				dateDesc = fmt.Sprintf("from %s to %s", input.StartDate, input.EndDate)
-			}
-
-			prompt := fmt.Sprintf(`You are a senior staff engineer reviewing repository activity for %s %s.
-
-%s
-
-Here are the commits and file diffs:
-%s`, repoDesc, dateDesc, styleInstruction, commitsDigest)
+			prompt := BuildSummaryPrompt(input.Repo, input.Branch, input.StartDate, input.EndDate, prefs.SummaryMode, commits)
 
 			resp, err := genkit.Generate(ctx, g,
 				ai.WithPrompt(prompt),
@@ -175,6 +145,7 @@ Here are the commits and file diffs:
 			}
 
 			summaryText := resp.Text()
+			summaryText = github.EnsureCommitLinks(summaryText, input.Repo, commits)
 
 			// --- STEP 3C: Optionally Write Summary to a File (Traced Sub-step) ---
 			var savedPath string
@@ -230,7 +201,7 @@ func main() {
 					dateDesc = fmt.Sprintf("from %s to %s", input.StartDate, input.EndDate)
 				}
 				return UserPreferenceResponse{}, ai.InterruptWith(ctx, map[string]any{
-					"question":    fmt.Sprintf("Found %d commits for %s %s. Choose 'short' or 'detailed', and whether to save to a file.", input.CommitCount, repoDesc, dateDesc),
+					"question":    fmt.Sprintf("Found %d commits for %s %s. Choose 'short' or 'detailed' (with TLDR, code changes & resume points), and whether to save to a file.", input.CommitCount, repoDesc, dateDesc),
 					"options":     []string{"short", "detailed"},
 					"writeToFile": true,
 				})
@@ -309,7 +280,7 @@ func askUserPreferences(repo, branch, startDate, endDate string, commitCount int
 	}
 
 	fmt.Printf("\nFound %d commit(s) for %s %s. How would you like the summary?\n", commitCount, repoDesc, dateDesc)
-	fmt.Print("Choose [1] Short summary or [2] Detailed summary (default 1): ")
+	fmt.Print("Choose [1] Short summary or [2] Detailed summary (with TLDR, code changes & resume points) (default 1): ")
 	modeChoice, _ := reader.ReadString('\n')
 	modeChoice = strings.TrimSpace(modeChoice)
 
@@ -337,4 +308,59 @@ func askUserPreferences(repo, branch, startDate, endDate string, commitCount int
 		WriteToFile: writeToFile,
 		Filename:    filename,
 	}, nil
+}
+
+// BuildSummaryPrompt constructs the LLM prompt for generating repository activity summaries.
+func BuildSummaryPrompt(repo, branch, startDate, endDate, summaryMode string, commits []github.CommitDetail) string {
+	commitsDigest := github.FormatCommitsDigest(commits, repo)
+
+	repoDesc := repo
+	if branch != "" {
+		repoDesc = fmt.Sprintf("%s (branch: %s)", repo, branch)
+	}
+
+	var dateDesc string
+	if startDate == endDate {
+		dateDesc = fmt.Sprintf("on %s", startDate)
+	} else {
+		dateDesc = fmt.Sprintf("from %s to %s", startDate, endDate)
+	}
+
+	var styleInstruction string
+	if summaryMode == "detailed" {
+		styleInstruction = fmt.Sprintf(`Provide a comprehensive, senior staff engineer-level technical summary of the activity for %s %s.
+Strictly adhere to the following 4 structural requirements:
+
+1. TL;DR (Top Section - Required):
+   - Begin immediately at the very top with a "### TL;DR" section.
+   - Provide exactly 3 to 4 concise, high-impact bullet points summarizing the core changes, engineering milestones, and primary accomplishments at a glance.
+
+2. Detailed Technical Breakdown & Code Changes (Middle Section - Required):
+   - Group the changes logically by module/theme or commit-by-commit.
+   - For every commit mentioned, you MUST format its commit ID as a markdown link pointing directly to its GitHub commit page using the format [<short-sha>](https://github.com/%s/commit/<sha>) (for example, [`+"`1d3ae6f`"+`](https://github.com/%s/commit/1d3ae6f)). Never output bare unlinked commit hashes.
+   - Clearly explain what changed in each modified file and describe the architectural, functional, and system design impact.
+   - MANDATORY CODE CHANGES: For each modified file or key commit, you MUST include representative code snippets or diff blocks (formatted using markdown code blocks such as `+"```go"+` or `+"```diff"+`) illustrating the exact code changes made (e.g., before/after changes, new structs, modified function signatures, or critical business logic) directly from the provided file diffs.
+
+3. Commit Links Integrity:
+   - Any commit ID or hash mentioned anywhere throughout the summary (including in tables, lists, or headers) MUST be a clickable markdown link to the exact GitHub commit URL: [<short-sha>](https://github.com/%s/commit/<sha>).
+
+4. Resume Bullet Points for Senior Engineers (Bottom Section - Required):
+   - Conclude with a dedicated section at the very bottom titled: "### Resume Bullet Points (Senior Engineer Impact)".
+   - Provide 3 to 5 bullet points that an engineer can directly add to their resume for these changes.
+   - These bullet points must strictly reflect what technical recruiters and engineering hiring managers look for in Senior / Staff Engineers:
+     * Focus on technical leadership, architectural decisions, system reliability, maintainability, scalability, and developer velocity.
+     * Use strong, active senior engineering action verbs (e.g. "Architected", "Spearheaded", "Engineered", "Designed", "Streamlined", "Refactored", "Optimized").
+     * Follow the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") incorporating specific technologies and measurable engineering outcomes derived from the commits and diffs.`,
+			repoDesc, dateDesc, repo, repo, repo)
+	} else {
+		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary (3-5 bullet points maximum) capturing the core changes made without low-level file clutter.
+IMPORTANT: If you mention any commit ID or hash, it MUST be formatted as a clickable markdown link to the exact GitHub commit page: [<short-sha>](https://github.com/%s/commit/<sha>). Never output bare unlinked commit hashes.`, repo)
+	}
+
+	return fmt.Sprintf(`You are a senior staff engineer reviewing repository activity for %s %s.
+
+%s
+
+Here are the commits and file diffs:
+%s`, repoDesc, dateDesc, styleInstruction, commitsDigest)
 }

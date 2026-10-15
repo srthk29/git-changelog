@@ -410,3 +410,81 @@ func TestDefineSummarizeCommitsFlow_DateRangeWithBranch(t *testing.T) {
 		t.Errorf("expected output branch 'dev.boringcrypto', got %q", output.Branch)
 	}
 }
+
+func TestBuildSummaryPrompt(t *testing.T) {
+	commits := []github.CommitDetail{
+		{
+			SHA:     "1d3ae6f7a8b9",
+			Author:  github.CommitAuthor{Name: "Alice"},
+			Message: "Refactor prompt logic",
+			Files: []github.FileChange{
+				{
+					Filename:  "main.go",
+					Status:    "modified",
+					Additions: 15,
+					Deletions: 3,
+					Patch:     "@@ -1,3 +1,15 @@\n+func NewFeature() {}",
+				},
+			},
+		},
+	}
+
+	t.Run("detailed mode with all 4 change request requirements", func(t *testing.T) {
+		prompt := BuildSummaryPrompt("srthk29/RSSGenkitWorkflow", "main", "2026-10-12", "2026-10-14", "detailed", commits)
+
+		// 1. Must include 3-4 bullet point TLDR at the top
+		if !strings.Contains(prompt, "### TL;DR") {
+			t.Errorf("expected prompt to require '### TL;DR' at top, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "3 to 4") && !strings.Contains(prompt, "3-4") {
+			t.Errorf("expected prompt to specify 3-4 bullet points for TLDR, got:\n%s", prompt)
+		}
+
+		// 2. Must include code changes
+		if !strings.Contains(prompt, "MANDATORY CODE CHANGES") && !strings.Contains(prompt, "CODE CHANGES") {
+			t.Errorf("expected prompt to require code changes, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "code snippets or diff blocks") {
+			t.Errorf("expected prompt to specify code snippets or diff blocks, got:\n%s", prompt)
+		}
+
+		// 3. Must link commit IDs to GitHub page
+		if !strings.Contains(prompt, "https://github.com/srthk29/RSSGenkitWorkflow/commit/<sha>") {
+			t.Errorf("expected prompt to specify exact commit URL pattern, got:\n%s", prompt)
+		}
+
+		// 4. Must include resume bullet points section reflecting senior engineer criteria
+		if !strings.Contains(prompt, "### Resume Bullet Points (Senior Engineer Impact)") {
+			t.Errorf("expected prompt to require resume section, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "Google X-Y-Z formula") {
+			t.Errorf("expected prompt to specify Google X-Y-Z formula for resume bullet points, got:\n%s", prompt)
+		}
+
+		// Context details: repo, branch, dates
+		if !strings.Contains(prompt, "srthk29/RSSGenkitWorkflow (branch: main)") {
+			t.Errorf("expected repo and branch in prompt, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "from 2026-10-12 to 2026-10-14") {
+			t.Errorf("expected date range in prompt, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "Commit URL: https://github.com/srthk29/RSSGenkitWorkflow/commit/1d3ae6f7a8b9") {
+			t.Errorf("expected commit URL in commits digest, got:\n%s", prompt)
+		}
+	})
+
+	t.Run("short mode includes commit link requirement", func(t *testing.T) {
+		prompt := BuildSummaryPrompt("srthk29/RSSGenkitWorkflow", "", "2026-10-12", "2026-10-12", "short", commits)
+
+		if !strings.Contains(prompt, "executive summary") {
+			t.Errorf("expected executive summary instruction in short mode, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "https://github.com/srthk29/RSSGenkitWorkflow/commit/<sha>") {
+			t.Errorf("expected commit link requirement in short mode, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "on 2026-10-12") {
+			t.Errorf("expected single date formatting, got:\n%s", prompt)
+		}
+	})
+}
+
