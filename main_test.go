@@ -859,3 +859,194 @@ func TestDefineSummarizeCommitsFlow_FileWriterError(t *testing.T) {
 	}
 }
 
+func TestValidateAndNormalizeInput_LocalRepo(t *testing.T) {
+	tempDir := t.TempDir()
+
+	t.Run("empty directory input", func(t *testing.T) {
+		input := RepoCommitInput{
+			Repo:       "",
+			SourceType: "local",
+			StartDate:  "2026-10-15",
+		}
+		_, err := ValidateAndNormalizeInput(&input)
+		if err == nil || !strings.Contains(err.Error(), "compulsory input 'repo' (directory path) cannot be empty") {
+			t.Errorf("expected empty dir error, got %v", err)
+		}
+	})
+
+	t.Run("non-existent directory", func(t *testing.T) {
+		input := RepoCommitInput{
+			Repo:       tempDir + "/does-not-exist",
+			SourceType: "local",
+			StartDate:  "2026-10-15",
+		}
+		_, err := ValidateAndNormalizeInput(&input)
+		if err == nil || !strings.Contains(err.Error(), "directory does not exist") {
+			t.Errorf("expected directory does not exist error, got %v", err)
+		}
+	})
+
+	t.Run("directory missing .git", func(t *testing.T) {
+		noGitDir := tempDir + "/no_git"
+		_ = os.Mkdir(noGitDir, 0755)
+		input := RepoCommitInput{
+			Repo:       noGitDir,
+			SourceType: "local",
+			StartDate:  "2026-10-15",
+		}
+		_, err := ValidateAndNormalizeInput(&input)
+		if err == nil || !strings.Contains(err.Error(), "not a git repository (missing .git directory)") {
+			t.Errorf("expected missing .git error, got %v", err)
+		}
+	})
+
+	t.Run("valid git directory", func(t *testing.T) {
+		validGitDir := tempDir + "/valid_git"
+		_ = os.MkdirAll(validGitDir+"/.git", 0755)
+		input := RepoCommitInput{
+			Repo:       validGitDir,
+			SourceType: "local",
+			StartDate:  "2026-10-15",
+		}
+		dates, err := ValidateAndNormalizeInput(&input)
+		if err != nil {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+		if dates.Since.IsZero() || dates.Until.IsZero() {
+			t.Errorf("expected non-zero dates")
+		}
+		if input.Repo != validGitDir {
+			t.Errorf("expected repo normalized to %s, got %s", validGitDir, input.Repo)
+		}
+	})
+}
+
+func TestDefineSummarizeCommitsFlow_LocalMode(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+	tempDir := t.TempDir()
+	validGitDir := tempDir + "/my_awesome_project"
+	_ = os.MkdirAll(validGitDir+"/.git", 0755)
+
+	mockLocalRepo := &mockGithubRepository{
+		commits: []github.CommitDetail{
+			{
+				SHA:     "9876543210abcdef9876543210abcdef98765432",
+				Author:  github.CommitAuthor{Name: "Local Dev", Date: time.Now()},
+				Message: "Initial local commit",
+			},
+		},
+	}
+
+	var writtenFile string
+	var writtenData []byte
+	mockWriter := func(filename string, data []byte, perm os.FileMode) error {
+		writtenFile = filename
+		writtenData = data
+		return nil
+	}
+
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		// Generator outputs summary mentioning commit SHA
+		return "Detailed summary: commit `9876543` initialized the local repository architecture.", nil
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, nil,
+		WithLocalRepository(mockLocalRepo),
+		WithSummaryGenerator(mockGenerator),
+		WithFileWriter(mockWriter),
+	)
+
+	output, err := flow.Run(ctx, RepoCommitInput{
+		Repo:        validGitDir,
+		SourceType:  "local",
+		Branch:      "feature/local-fetch",
+		StartDate:   "2026-10-15",
+		EndDate:     "2026-10-15",
+		SummaryMode: "detailed",
+		WriteToFile: true,
+	})
+	if err != nil {
+		t.Fatalf("unexpected flow error: %v", err)
+	}
+
+	if output.CommitCount != 1 {
+		t.Errorf("expected CommitCount 1, got %d", output.CommitCount)
+	}
+
+	// Verify that clickable GitHub markdown links are NOT generated for local git repository
+	if strings.Contains(output.Summary, "https://github.com/") {
+		t.Errorf("expected NO GitHub commit links in local mode, got: %s", output.Summary)
+	}
+	if !strings.Contains(output.Summary, "`9876543`") {
+		t.Errorf("expected backticked commit SHA in summary, got: %s", output.Summary)
+	}
+
+	// Verify filename uses directory basename
+	expectedFilename := "summary_my_awesome_project_feature_local-fetch_2026-10-15.md"
+	if output.SavedFilePath != expectedFilename {
+		t.Errorf("expected SavedFilePath %q, got %q", expectedFilename, output.SavedFilePath)
+	}
+	if writtenFile != expectedFilename {
+		t.Errorf("expected written filename %q, got %q", expectedFilename, writtenFile)
+	}
+	if string(writtenData) != output.Summary {
+		t.Errorf("expected written data to match output.Summary")
+	}
+}
+
+func TestBuildSummaryPrompt_LocalMode(t *testing.T) {
+	commits := []github.CommitDetail{
+		{
+			SHA:     "1d3ae6f7a8b9",
+			Author:  github.CommitAuthor{Name: "Alice"},
+			Message: "Local changes",
+		},
+	}
+
+	t.Run("detailed mode local", func(t *testing.T) {
+		prompt := BuildSummaryPrompt("/Users/test/workspace/myrepo", "main", "2026-10-15", "2026-10-15", "detailed", commits, true)
+
+		if !strings.Contains(prompt, "Do NOT generate URLs or markdown links for commit hashes") {
+			t.Errorf("expected prompt to instruct no URLs for commit hashes, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "Any commit ID or hash mentioned anywhere throughout the summary should be formatted as inline code") {
+			t.Errorf("expected inline code instruction for commits, got:\n%s", prompt)
+		}
+		if strings.Contains(prompt, "Commit URL: https://github.com/") {
+			t.Errorf("expected NO Commit URL in digest for local mode, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "myrepo (branch: main)") {
+			t.Errorf("expected basename formatted repo in prompt, got:\n%s", prompt)
+		}
+	})
+
+	t.Run("short mode local", func(t *testing.T) {
+		prompt := BuildSummaryPrompt("/Users/test/workspace/myrepo", "", "2026-10-15", "2026-10-15", "short", commits, true)
+
+		if !strings.Contains(prompt, "Do not create hyperlinks or URLs") {
+			t.Errorf("expected prompt to instruct no hyperlinks in short local mode, got:\n%s", prompt)
+		}
+		if strings.Contains(prompt, "https://github.com/") {
+			t.Errorf("expected no github URL in short local prompt, got:\n%s", prompt)
+		}
+	})
+}
+
+func TestWorkflowHelpers_LocalPaths(t *testing.T) {
+	t.Run("FormatRepoDesc with absolute path", func(t *testing.T) {
+		got := FormatRepoDesc("/Users/sarthak/code/golang/MyProject", "main")
+		expected := "MyProject (branch: main)"
+		if got != expected {
+			t.Errorf("expected %q, got %q", expected, got)
+		}
+	})
+
+	t.Run("GenerateSummaryFilename with absolute path", func(t *testing.T) {
+		got := GenerateSummaryFilename("/Users/sarthak/code/golang/MyProject", "dev", "2026-10-15", "2026-10-15")
+		expected := "summary_MyProject_dev_2026-10-15.md"
+		if got != expected {
+			t.Errorf("expected %q, got %q", expected, got)
+		}
+	})
+}
