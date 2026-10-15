@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"genkit-github-summary/github"
+	"genkit-github-summary/scanner"
 	"github.com/firebase/genkit/go/genkit"
 )
 
@@ -1050,3 +1051,160 @@ func TestWorkflowHelpers_LocalPaths(t *testing.T) {
 		}
 	})
 }
+
+func TestDefineSummarizeCommitsFlow_SecretScanner_RedactsBeforeLLM(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	rawGithubKey := "ghp_1234567890abcdef1234567890abcdef1234"
+	rawGoogleKey := "AIzaSyD-1234567890abcdef1234567890abcde"
+
+	mockRepo := &mockGithubRepository{
+		commits: []github.CommitDetail{
+			{
+				SHA:     "1d3ae6f7a8b9c0d1e2f3a4b5c6d7e8f901234567",
+				Author:  github.CommitAuthor{Name: "Developer", Date: time.Now()},
+				Message: "Accidental commit with secret " + rawGithubKey,
+				Files: []github.FileChange{
+					{
+						Filename: "keys.go",
+						Status:   "modified",
+						Patch:    "+const APIKey = \"" + rawGoogleKey + "\"",
+					},
+				},
+			},
+		},
+	}
+
+	var capturedPrompt string
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		capturedPrompt = prompt
+		return "Summary of vetted commits without secrets.", nil
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, mockRepo,
+		WithSummaryGenerator(mockGenerator),
+	)
+
+	output, err := flow.Run(ctx, RepoCommitInput{
+		Repo:        "owner/repo",
+		StartDate:   "2026-10-15",
+		EndDate:     "2026-10-15",
+		SummaryMode: "short",
+	})
+	if err != nil {
+		t.Fatalf("unexpected flow error: %v", err)
+	}
+
+	// 1. Verify secrets were detected
+	if output.SecretsDetected < 2 {
+		t.Errorf("expected at least 2 secrets detected, got %d", output.SecretsDetected)
+	}
+	if len(output.SecurityAudit) < 2 {
+		t.Errorf("expected at least 2 security audit entries, got %d", len(output.SecurityAudit))
+	}
+
+	// 2. CRITICAL: Verify prompt passed to LLM NEVER contained raw secrets
+	if strings.Contains(capturedPrompt, rawGithubKey) {
+		t.Errorf("SECURITY LEAK: Captured LLM prompt contains raw GitHub secret %q!", rawGithubKey)
+	}
+	if strings.Contains(capturedPrompt, rawGoogleKey) {
+		t.Errorf("SECURITY LEAK: Captured LLM prompt contains raw Google secret %q!", rawGoogleKey)
+	}
+
+	// 3. Verify redaction markers exist in prompt
+	if !strings.Contains(capturedPrompt, "[REDACTED_API_KEY:") {
+		t.Errorf("Expected prompt to contain redaction marker, got:\n%s", capturedPrompt)
+	}
+}
+
+func TestDefineSummarizeCommitsFlow_SecretScanner_FailOnSecrets(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	mockRepo := &mockGithubRepository{
+		commits: []github.CommitDetail{
+			{
+				SHA:     "1d3ae6f7a8b9c0d1e2f3a4b5c6d7e8f901234567",
+				Author:  github.CommitAuthor{Name: "Developer", Date: time.Now()},
+				Message: "Added secret ghp_1234567890abcdef1234567890abcdef1234",
+			},
+		},
+	}
+
+	generatorCalled := false
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		generatorCalled = true
+		return "Should not be called", nil
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, mockRepo,
+		WithSummaryGenerator(mockGenerator),
+	)
+
+	_, err := flow.Run(ctx, RepoCommitInput{
+		Repo:          "owner/repo",
+		StartDate:     "2026-10-15",
+		EndDate:       "2026-10-15",
+		SummaryMode:   "short",
+		FailOnSecrets: true,
+	})
+	if err == nil {
+		t.Fatal("expected error due to FailOnSecrets=true, got nil")
+	}
+
+	if !strings.Contains(err.Error(), "secret scanning failed") {
+		t.Errorf("expected 'secret scanning failed' in error, got: %v", err)
+	}
+
+	if generatorCalled {
+		t.Error("LLM generator was called despite FailOnSecrets triggering an error!")
+	}
+}
+
+type mockCustomScanner struct {
+	called bool
+}
+
+func (m *mockCustomScanner) ScanAndSanitize(ctx context.Context, commits []github.CommitDetail) ([]github.CommitDetail, scanner.ScanResult, error) {
+	m.called = true
+	return commits, scanner.ScanResult{TotalLeaks: 0}, nil
+}
+
+func TestDefineSummarizeCommitsFlow_WithSecretScanner_CustomMock(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	mockRepo := &mockGithubRepository{
+		commits: []github.CommitDetail{
+			{
+				SHA:     "1d3ae6f7a8b9c0d1e2f3a4b5c6d7e8f901234567",
+				Author:  github.CommitAuthor{Name: "Developer", Date: time.Now()},
+				Message: "Clean commit",
+			},
+		},
+	}
+
+	mockScanner := &mockCustomScanner{}
+	flow := DefineSummarizeCommitsFlow(g, mockRepo,
+		WithSummaryGenerator(func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+			return "Summary", nil
+		}),
+		WithSecretScanner(mockScanner),
+	)
+
+	_, err := flow.Run(ctx, RepoCommitInput{
+		Repo:        "owner/repo",
+		StartDate:   "2026-10-15",
+		EndDate:     "2026-10-15",
+		SummaryMode: "short",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !mockScanner.called {
+		t.Error("custom secret scanner was not called during flow execution")
+	}
+}
+

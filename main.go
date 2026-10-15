@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"genkit-github-summary/github"
+	"genkit-github-summary/scanner"
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/core"
@@ -24,14 +25,15 @@ import (
 
 // RepoCommitInput defines the input parameters for the commit summarization workflow.
 type RepoCommitInput struct {
-	Repo        string `json:"repo" jsonschema:"description=GitHub repository in owner/repo format or local repository directory path"`
-	SourceType  string `json:"sourceType,omitempty" jsonschema:"description=Source type: 'remote' (default) or 'local'"`
-	Branch      string `json:"branch,omitempty" jsonschema:"description=Branch name (leave empty for default branch / current HEAD)"`
-	StartDate   string `json:"startDate,omitempty" jsonschema:"description=Start date in YYYY-MM-DD format"`
-	EndDate     string `json:"endDate,omitempty" jsonschema:"description=End date in YYYY-MM-DD format (leave empty for current date)"`
-	SummaryMode string `json:"summaryMode,omitempty" jsonschema:"description=Summary mode: 'short' or 'detailed'"`
-	WriteToFile bool   `json:"writeToFile,omitempty" jsonschema:"description=Whether to write summary to a markdown file"`
-	Filename    string `json:"filename,omitempty" jsonschema:"description=Optional filename when saving summary to file"`
+	Repo          string `json:"repo" jsonschema:"description=GitHub repository in owner/repo format or local repository directory path"`
+	SourceType    string `json:"sourceType,omitempty" jsonschema:"description=Source type: 'remote' (default) or 'local'"`
+	Branch        string `json:"branch,omitempty" jsonschema:"description=Branch name (leave empty for default branch / current HEAD)"`
+	StartDate     string `json:"startDate,omitempty" jsonschema:"description=Start date in YYYY-MM-DD format"`
+	EndDate       string `json:"endDate,omitempty" jsonschema:"description=End date in YYYY-MM-DD format (leave empty for current date)"`
+	SummaryMode   string `json:"summaryMode,omitempty" jsonschema:"description=Summary mode: 'short' or 'detailed'"`
+	WriteToFile   bool   `json:"writeToFile,omitempty" jsonschema:"description=Whether to write summary to a markdown file"`
+	Filename      string `json:"filename,omitempty" jsonschema:"description=Optional filename when saving summary to file"`
+	FailOnSecrets bool   `json:"failOnSecrets,omitempty" jsonschema:"description=Whether to abort workflow if sensitive API keys/secrets are detected"`
 }
 
 // IsLocal returns true if the input specifies a local git repository.
@@ -41,14 +43,16 @@ func (i RepoCommitInput) IsLocal() bool {
 
 // WorkflowOutput defines the output structure produced by the summarization workflow.
 type WorkflowOutput struct {
-	Repo          string `json:"repo"`
-	Branch        string `json:"branch,omitempty"`
-	StartDate     string `json:"startDate"`
-	EndDate       string `json:"endDate"`
-	CommitCount   int    `json:"commitCount"`
-	SummaryType   string `json:"summaryType"`
-	Summary       string `json:"summary"`
-	SavedFilePath string `json:"savedFilePath,omitempty"`
+	Repo            string              `json:"repo"`
+	Branch          string              `json:"branch,omitempty"`
+	StartDate       string              `json:"startDate"`
+	EndDate         string              `json:"endDate"`
+	CommitCount     int                 `json:"commitCount"`
+	SummaryType     string              `json:"summaryType"`
+	Summary         string              `json:"summary"`
+	SavedFilePath   string              `json:"savedFilePath,omitempty"`
+	SecretsDetected int                 `json:"secretsDetected"`
+	SecurityAudit   []scanner.LeakAudit `json:"securityAudit,omitempty"`
 }
 
 // UserPreferences represents user preferences for summary detail and file output.
@@ -62,6 +66,12 @@ type UserPreferences struct {
 type ValidatedDates struct {
 	Since time.Time
 	Until time.Time
+}
+
+// VettedCommits holds the sanitized commits and scanning audit results.
+type VettedCommits struct {
+	Commits []github.CommitDetail `json:"commits"`
+	Scan    scanner.ScanResult    `json:"scan"`
 }
 
 // 2. Functional Options & Injectable Dependencies for the Workflow
@@ -81,6 +91,7 @@ type FlowConfig struct {
 	Generator SummaryGenerator
 	Writer    FileWriter
 	LocalRepo github.Repository
+	Scanner   scanner.SecretScanner
 }
 
 // FlowOption configures a FlowConfig for DefineSummarizeCommitsFlow.
@@ -114,6 +125,13 @@ func WithLocalRepository(lr github.Repository) FlowOption {
 	}
 }
 
+// WithSecretScanner configures a custom secret scanner for vetting git commit diffs.
+func WithSecretScanner(s scanner.SecretScanner) FlowOption {
+	return func(cfg *FlowConfig) {
+		cfg.Scanner = s
+	}
+}
+
 // 3. Core Genkit Workflow Registration
 
 // DefineSummarizeCommitsFlow registers and returns the Genkit flow for summarizing GitHub commits.
@@ -125,6 +143,7 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 		Generator: DefaultSummaryGenerator,
 		Writer:    os.WriteFile,
 		LocalRepo: github.NewLocalRepository(),
+		Scanner:   scanner.NewDefaultScanner(),
 	}
 	for _, opt := range opts {
 		opt(&cfg)
@@ -169,8 +188,25 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 				return WorkflowOutput{}, err
 			}
 
-			// --- STEP 5: Generate Summary via Gemini (Traced Sub-step) ---
-			prompt := BuildSummaryPrompt(input.Repo, input.Branch, input.StartDate, input.EndDate, prefs.SummaryMode, commits, input.IsLocal())
+			// --- STEP 5: Vet Git Change Log for Secrets & API Keys (Traced Sub-step) ---
+			vetted, err := genkit.Run(ctx, "vetAndSanitizeSecrets", func() (VettedCommits, error) {
+				sanitized, res, scanErr := cfg.Scanner.ScanAndSanitize(ctx, commits)
+				if scanErr != nil {
+					return VettedCommits{}, fmt.Errorf("secret scanning failed: %w", scanErr)
+				}
+				if res.TotalLeaks > 0 && input.FailOnSecrets {
+					return VettedCommits{Scan: res}, fmt.Errorf("secret scanning failed: %d sensitive API key(s)/secret(s) detected in git change log", res.TotalLeaks)
+				}
+				return VettedCommits{Commits: sanitized, Scan: res}, nil
+			})
+			if err != nil {
+				return WorkflowOutput{}, err
+			}
+			sanitizedCommits := vetted.Commits
+			scanResult := vetted.Scan
+
+			// --- STEP 6: Generate Summary via Gemini (Traced Sub-step) ---
+			prompt := BuildSummaryPrompt(input.Repo, input.Branch, input.StartDate, input.EndDate, prefs.SummaryMode, sanitizedCommits, input.IsLocal())
 
 			rawSummary, err := genkit.Run(ctx, "generateSummaryText", func() (string, error) {
 				return cfg.Generator(ctx, g, prompt)
@@ -179,16 +215,16 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 				return WorkflowOutput{}, err
 			}
 
-			// --- STEP 6: Commit Links Integrity (Remote only) ---
+			// --- STEP 7: Commit Links Integrity (Remote only) ---
 			// For local git repositories, clickable URLs for commit hashes are intentionally omitted.
 			var summaryText string
 			if input.IsLocal() {
 				summaryText = rawSummary
 			} else {
-				summaryText = github.EnsureCommitLinks(rawSummary, input.Repo, commits)
+				summaryText = github.EnsureCommitLinks(rawSummary, input.Repo, sanitizedCommits)
 			}
 
-			// --- STEP 7: Optionally Write Summary to a File (Traced Sub-step) ---
+			// --- STEP 8: Optionally Write Summary to a File (Traced Sub-step) ---
 			var savedPath string
 			if prefs.WriteToFile {
 				savedPath, err = genkit.Run(ctx, "writeSummaryToFile", func() (string, error) {
@@ -202,16 +238,18 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 				}
 			}
 
-			// --- STEP 8: Return Structured Workflow Result ---
+			// --- STEP 9: Return Structured Workflow Result ---
 			return WorkflowOutput{
-				Repo:          input.Repo,
-				Branch:        input.Branch,
-				StartDate:     input.StartDate,
-				EndDate:       input.EndDate,
-				CommitCount:   len(commits),
-				SummaryType:   prefs.SummaryMode,
-				Summary:       summaryText,
-				SavedFilePath: savedPath,
+				Repo:            input.Repo,
+				Branch:          input.Branch,
+				StartDate:       input.StartDate,
+				EndDate:         input.EndDate,
+				CommitCount:     len(commits),
+				SummaryType:     prefs.SummaryMode,
+				Summary:         summaryText,
+				SavedFilePath:   savedPath,
+				SecretsDetected: scanResult.TotalLeaks,
+				SecurityAudit:   scanResult.Audits,
 			}, nil
 		},
 	)
@@ -607,6 +645,18 @@ func main() {
 	})
 	if err != nil {
 		log.Fatalf("Workflow error: %v", err)
+	}
+
+	if result.SecretsDetected > 0 {
+		fmt.Printf("\n⚠️  SECURITY AUDIT WARNING: %d sensitive API key(s)/secret(s) detected in git change log!\n", result.SecretsDetected)
+		for _, audit := range result.SecurityAudit {
+			loc := audit.Filename
+			if audit.Line > 0 {
+				loc = fmt.Sprintf("%s:%d", loc, audit.Line)
+			}
+			fmt.Printf("   • Commit [%s] - %s: %s (%s - redacted)\n", audit.CommitSHA, loc, audit.RuleID, audit.MaskedSecret)
+		}
+		fmt.Println("   -> All detected secrets were safely redacted before passing diffs to Gemini.")
 	}
 
 	fmt.Println("\n================ GENERATED SUMMARY ================")
