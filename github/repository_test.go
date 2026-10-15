@@ -560,4 +560,20 @@ func TestFormatCommitsDigest(t *testing.T) {
 			t.Errorf("expected no patch available fallback, got:\n%s", digest)
 		}
 	})
+
+	t.Run("formatted output with repo provided", func(t *testing.T) {
+		commits := []CommitDetail{
+			{
+				SHA:     "1d3ae6f7a8b9",
+				Author:  CommitAuthor{Name: "Alice"},
+				Message: "Feature commit",
+			},
+		}
+
+		digest := FormatCommitsDigest(commits, "srthk29/RSSGenkitWorkflow")
+		expectedURL := "Commit URL: https://github.com/srthk29/RSSGenkitWorkflow/commit/1d3ae6f7a8b9"
+		if !strings.Contains(digest, expectedURL) {
+			t.Errorf("expected digest to contain %q, got:\n%s", expectedURL, digest)
+		}
+	})
 }

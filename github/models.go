@@ -1,6 +1,10 @@
 package github
 
-import "time"
+import (
+	"fmt"
+	"strings"
+	"time"
+)
 
 // CommitAuthor represents the author metadata for a git commit.
 type CommitAuthor struct {
@@ -32,6 +36,12 @@ func (c CommitItem) ShortSHA() string {
 	return c.SHA
 }
 
+// CommitURL returns the GitHub URL for this commit given a repository (owner/repo).
+func (c CommitItem) CommitURL(repo string) string {
+	cleanRepo := strings.Trim(strings.TrimSpace(repo), "/")
+	return fmt.Sprintf("https://github.com/%s/commit/%s", cleanRepo, c.SHA)
+}
+
 // CommitDetail represents full commit information, including changed files and patches.
 type CommitDetail struct {
 	SHA     string       `json:"sha"`
@@ -46,6 +56,12 @@ func (c CommitDetail) ShortSHA() string {
 		return c.SHA[:7]
 	}
 	return c.SHA
+}
+
+// CommitURL returns the GitHub URL for this commit given a repository (owner/repo).
+func (c CommitDetail) CommitURL(repo string) string {
+	cleanRepo := strings.Trim(strings.TrimSpace(repo), "/")
+	return fmt.Sprintf("https://github.com/%s/commit/%s", cleanRepo, c.SHA)
 }
 
 // rawCommitListItem represents the JSON structure returned by GET /repos/{owner}/{repo}/commits

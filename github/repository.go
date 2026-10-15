@@ -271,7 +271,8 @@ func ParseNextPageURL(linkHeader string) string {
 
 // FormatCommitsDigest formats a list of CommitDetail into a textual summary
 // suitable for prompt engineering and LLM review.
-func FormatCommitsDigest(commits []CommitDetail) string {
+// An optional repo argument ("owner/repo") can be passed to include GitHub commit URLs.
+func FormatCommitsDigest(commits []CommitDetail, repo ...string) string {
 	if len(commits) == 0 {
 		return ""
 	}
@@ -279,14 +280,22 @@ func FormatCommitsDigest(commits []CommitDetail) string {
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "Total Commits Found: %d\n\n", len(commits))
 
+	repoName := ""
+	if len(repo) > 0 && repo[0] != "" {
+		repoName = strings.Trim(strings.TrimSpace(repo[0]), "/")
+	}
+
 	for i, detail := range commits {
 		authorName := "Unknown Author"
 		if detail.Author.Name != "" {
 			authorName = detail.Author.Name
 		}
 
-		fmt.Fprintf(&builder, "--- Commit #%d (%s) by %s ---\nMessage: %s\nFiles Changed:\n",
-			i+1, detail.ShortSHA(), authorName, detail.Message)
+		fmt.Fprintf(&builder, "--- Commit #%d (%s) by %s ---\n", i+1, detail.ShortSHA(), authorName)
+		if repoName != "" {
+			fmt.Fprintf(&builder, "Commit URL: https://github.com/%s/commit/%s\n", repoName, detail.SHA)
+		}
+		fmt.Fprintf(&builder, "Message: %s\nFiles Changed:\n", detail.Message)
 
 		for _, f := range detail.Files {
 			patch := f.Patch
