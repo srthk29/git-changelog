@@ -97,11 +97,20 @@ Based on these findings, the following updates were introduced:
    - **Commit Link Formatting:** In local repository mode, clickable GitHub commit URLs are omitted and commit hashes are formatted cleanly as inline code backticks (e.g., `` `1d3ae6f` ``), while remote mode continues to generate full GitHub commit hyperlinks.
    - **Dependency Injection:** `DefineSummarizeCommitsFlow` accepts `WithLocalRepository` to inject custom or mocked local git repositories.
 
-10. **Unit Test Suites:**
-   - `github/repository_test.go`: Exhaustive tests covering pagination, branch/ref targeting, date range querying (`GetCommitsWithChangesInRange`), Link header parsing, header injection, 429 rate limit errors, commit detail parsing, large patch truncation, and digest formatting with commit URLs.
-   - `github/links_test.go`: Tests for `EnsureCommitLinks` (backticked SHA, bare SHA, full SHA, already-linked markdown links, raw URLs, code blocks, tables, edge cases) and `CommitURL`.
-   - `github/local_test.go`: Unit tests for `ValidateGitDir` (empty, non-existent, file path, missing `.git`, valid git dir) and mocked `LocalGitRepository` operations (`ListCommits`, `GetCommit`, `GetCommitsWithChangesInRange`).
-   - `main_test.go`: Workflow validation (repo format, empty/invalid start dates, invalid end dates, date ordering, local directory validation), date range handling, automatic current-date end date defaulting, branch propagation, zero-commit handling, end-to-end commit flow execution for remote and local modes via mock LLM generators and custom writers, prompter delegation, error propagation, helper unit tests, and prompt construction verification (`TestBuildSummaryPrompt`).
+10. **Secret Scanning & API Key Vetting (`scanner` package):**
+    - **Pre-LLM Security Vetting:** Commits and diff patches are vetted for API keys and sensitive credentials *before* prompt construction and LLM summarization, preventing secret exposure to external AI models.
+    - **Industry-Standard Gitleaks Integration:** Uses the system's `gitleaks` CLI (`gitleaks detect --pipe`) to scan commit messages and diffs against 150+ token patterns with Shannon entropy detection.
+    - **Zero-Dependency Built-in Fallback:** Includes a pure-Go pattern scanner (`BuiltinScanner`) for GitHub tokens, Google API keys, AWS credentials, OpenAI/Anthropic keys, Slack tokens, private keys, and generic credential patterns when `gitleaks` is not installed.
+    - **Automatic Redaction:** Leaked secrets are replaced with deterministic markers (`[REDACTED_API_KEY: <RuleID>]`) in commit messages and diff patches before passing to Gemini.
+    - **Fail-Safe Policy (`FailOnSecrets`):** Supports immediate abort mode for strict pipelines and CI/CD checks.
+    - **Security Audit Reporting:** Displays visible CLI warning banners detailing affected commits, files, and masked previews, and attaches `SecurityAudit` metadata to `WorkflowOutput`.
+
+11. **Unit Test Suites:**
+    - `github/repository_test.go`: Exhaustive tests covering pagination, branch/ref targeting, date range querying (`GetCommitsWithChangesInRange`), Link header parsing, header injection, 429 rate limit errors, commit detail parsing, large patch truncation, and digest formatting with commit URLs.
+    - `github/links_test.go`: Tests for `EnsureCommitLinks` (backticked SHA, bare SHA, full SHA, already-linked markdown links, raw URLs, code blocks, tables, edge cases) and `CommitURL`.
+    - `github/local_test.go`: Unit tests for `ValidateGitDir` (empty, non-existent, file path, missing `.git`, valid git dir) and mocked `LocalGitRepository` operations (`ListCommits`, `GetCommit`, `GetCommitsWithChangesInRange`).
+    - `scanner/scanner_test.go`: Tests for `BuiltinScanner` detecting GitHub, Google, AWS, OpenAI, Slack, and private keys, Gitleaks pipe execution, secret masking (`MaskSecret`), and redaction (`RedactText`).
+    - `main_test.go`: Workflow validation, programmatic execution, date ranges, local git repo validation, prompter delegation, mock generators, and verification that secret scanner redacts keys before prompts reach LLM mocks.
 
 ---
 
@@ -110,8 +119,9 @@ Based on these findings, the following updates were introduced:
 ### Prerequisites
 * Go 1.24+
 * Git CLI installed (for local repository fetch)
+* (Optional, but recommended) Gitleaks CLI installed (e.g. `brew install gitleaks`)
 * Gemini API Key (`GEMINI_API_KEY`)
-* (Optional, but recommended) GitHub Token (`GITHUB_TOKEN`)
+* (Optional) GitHub Token (`GITHUB_TOKEN`)
 
 ### Environment Variables
 ```bash
