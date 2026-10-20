@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"genkit-github-summary/github"
-	"genkit-github-summary/scanner"
+	"github.com/srthk29/git-changelog/github"
+	"github.com/srthk29/git-changelog/scanner"
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/core"

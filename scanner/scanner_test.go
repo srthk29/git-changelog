@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"genkit-github-summary/github"
+	"github.com/srthk29/git-changelog/github"
 )
 
 func TestMaskSecret(t *testing.T) {

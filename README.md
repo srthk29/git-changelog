@@ -70,7 +70,7 @@ Based on these findings, the following updates were introduced:
    - Added fallback text (`[no patch available - binary or unmodified]`) for files lacking patch content.
 
 5. **Idiomatic GitHub Repository Interface & Architecture Refactor:**
-   - Extracted all GitHub REST API operations into a dedicated `github` package (`genkit-github-summary/github`).
+   - Extracted all GitHub REST API operations into a dedicated `github` package (`github.com/srthk29/git-changelog/github`).
    - Defined `github.Repository` interface (`ListCommits`, `GetCommit`, `GetCommitsWithChanges`, `GetCommitsWithChangesInRange`), decoupling HTTP transport, headers, branch targeting, and rate limiting from workflow and LLM prompting.
    - Supported branch-level commit filtering by propagating branch names to GitHub API's `sha` query parameter (defaulting to the repository's default branch when omitted).
    - Supported commit querying across a date range (`since` to `until`), with start date validation, optional end date defaulting to the current date, and date range verification (`startDate <= endDate`).

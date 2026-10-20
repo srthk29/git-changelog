@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 
-	"genkit-github-summary/github"
+	"github.com/srthk29/git-changelog/github"
 )
 
 // DetectedSecret represents a single sensitive credential or API key found during scanning.

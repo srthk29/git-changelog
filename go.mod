@@ -1,4 +1,4 @@
-module genkit-github-summary
+module github.com/srthk29/git-changelog
 
 go 1.26.7
 
