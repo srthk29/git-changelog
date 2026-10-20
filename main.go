@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -533,6 +534,18 @@ func promptNonEmpty(reader *bufio.Reader, prompt, errPrompt string) string {
 func main() {
 	ctx := context.Background()
 
+	// Parse optional CLI flags for automated or non-interactive runs
+	repoFlag := flag.String("repo", "", "GitHub repository (owner/repo) or local repository directory path")
+	sourceFlag := flag.String("source", "", "Source type: 'remote' (default) or 'local'")
+	branchFlag := flag.String("branch", "", "Branch name (leave empty for default branch / current HEAD)")
+	startFlag := flag.String("start", "", "Start date in YYYY-MM-DD format")
+	endFlag := flag.String("end", "", "End date in YYYY-MM-DD format (defaults to current date)")
+	modeFlag := flag.String("mode", "", "Summary mode: 'short' or 'detailed'")
+	writeFlag := flag.Bool("write", false, "Whether to write summary to a markdown file")
+	fileFlag := flag.String("file", "", "Optional filename when saving summary to file")
+	failOnSecretsFlag := flag.Bool("fail-on-secrets", false, "Abort workflow if sensitive API keys/secrets are detected")
+	flag.Parse()
+
 	// Initialize Genkit with the Google AI plugin and default Gemini model
 	g := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}),
@@ -544,61 +557,80 @@ func main() {
 	localRepo := github.NewLocalRepository()
 	summarizeCommitsFlow := DefineSummarizeCommitsFlow(g, remoteRepo, WithLocalRepository(localRepo))
 
-	reader := bufio.NewReader(os.Stdin)
+	var input RepoCommitInput
 
-	// --- CLI Prompt Step 1: Select Local or Remote Fetch Source ---
-	fmt.Println("Select commit fetch source:")
-	fmt.Println("  [1] Remote (GitHub repository)")
-	fmt.Println("  [2] Local (Git repository)")
-	fmt.Print("Choose option (default 1): ")
-	sourceChoice, _ := reader.ReadString('\n')
-	sourceChoice = strings.TrimSpace(sourceChoice)
-
-	isLocal := sourceChoice == "2" || strings.EqualFold(sourceChoice, "local")
-	sourceType := "remote"
-	if isLocal {
-		sourceType = "local"
-	}
-
-	var repoInput string
-	if isLocal {
-		for {
-			fmt.Print("Enter local repository directory path [required]: ")
-			inputPath, err := reader.ReadString('\n')
-			if err != nil && inputPath == "" {
-				log.Fatalf("Error reading input: %v", err)
-			}
-			inputPath = strings.TrimSpace(inputPath)
-			if inputPath == "" {
-				fmt.Println("Directory path cannot be empty. Please enter a valid directory path.")
-				continue
-			}
-
-			cleanPath, err := github.ValidateGitDir(inputPath)
-			if err != nil {
-				fmt.Printf("Invalid git repository: %v. Please try again.\n", err)
-				continue
-			}
-			repoInput = cleanPath
-			break
+	// If compulsory flags are provided, run directly without interactive prompts
+	if strings.TrimSpace(*repoFlag) != "" && strings.TrimSpace(*startFlag) != "" {
+		input = RepoCommitInput{
+			Repo:          strings.TrimSpace(*repoFlag),
+			SourceType:    strings.TrimSpace(*sourceFlag),
+			Branch:        strings.TrimSpace(*branchFlag),
+			StartDate:     strings.TrimSpace(*startFlag),
+			EndDate:       strings.TrimSpace(*endFlag),
+			SummaryMode:   strings.TrimSpace(*modeFlag),
+			WriteToFile:   *writeFlag,
+			Filename:      strings.TrimSpace(*fileFlag),
+			FailOnSecrets: *failOnSecretsFlag,
 		}
 	} else {
-		repoInput = promptNonEmpty(reader, "Enter GitHub repository (owner/repo) [required]: ", "Repository cannot be empty. Please enter a valid owner/repo.")
+		reader := bufio.NewReader(os.Stdin)
+
+		// --- CLI Prompt Step 1: Select Local or Remote Fetch Source ---
+		fmt.Println("Select commit fetch source:")
+		fmt.Println("  [1] Remote (GitHub repository)")
+		fmt.Println("  [2] Local (Git repository)")
+		fmt.Print("Choose option (default 1): ")
+		sourceChoice, _ := reader.ReadString('\n')
+		sourceChoice = strings.TrimSpace(sourceChoice)
+
+		isLocal := sourceChoice == "2" || strings.EqualFold(sourceChoice, "local")
+		sourceType := "remote"
+		if isLocal {
+			sourceType = "local"
+		}
+
+		var repoInput string
+		if isLocal {
+			for {
+				fmt.Print("Enter local repository directory path [required]: ")
+				inputPath, err := reader.ReadString('\n')
+				if err != nil && inputPath == "" {
+					log.Fatalf("Error reading input: %v", err)
+				}
+				inputPath = strings.TrimSpace(inputPath)
+				if inputPath == "" {
+					fmt.Println("Directory path cannot be empty. Please enter a valid directory path.")
+					continue
+				}
+
+				cleanPath, err := github.ValidateGitDir(inputPath)
+				if err != nil {
+					fmt.Printf("Invalid git repository: %v. Please try again.\n", err)
+					continue
+				}
+				repoInput = cleanPath
+				break
+			}
+		} else {
+			repoInput = promptNonEmpty(reader, "Enter GitHub repository (owner/repo) [required]: ", "Repository cannot be empty. Please enter a valid owner/repo.")
+		}
+
+		fmt.Print("Enter branch name (leave blank for default / current HEAD): ")
+		branchInput, _ := reader.ReadString('\n')
+		startDateInput := promptNonEmpty(reader, "Enter start date (YYYY-MM-DD) [required]: ", "Start date cannot be empty. Please enter a valid start date.")
+		fmt.Print("Enter end date (YYYY-MM-DD) [leave blank for current date]: ")
+		endDateInput, _ := reader.ReadString('\n')
+
+		input = RepoCommitInput{
+			Repo:       repoInput,
+			SourceType: sourceType,
+			Branch:     strings.TrimSpace(branchInput),
+			StartDate:  startDateInput,
+			EndDate:    strings.TrimSpace(endDateInput),
+		}
 	}
 
-	fmt.Print("Enter branch name (leave blank for default / current HEAD): ")
-	branchInput, _ := reader.ReadString('\n')
-	startDateInput := promptNonEmpty(reader, "Enter start date (YYYY-MM-DD) [required]: ", "Start date cannot be empty. Please enter a valid start date.")
-	fmt.Print("Enter end date (YYYY-MM-DD) [leave blank for current date]: ")
-	endDateInput, _ := reader.ReadString('\n')
-
-	result, err := summarizeCommitsFlow.Run(ctx, RepoCommitInput{
-		Repo:       repoInput,
-		SourceType: sourceType,
-		Branch:     strings.TrimSpace(branchInput),
-		StartDate:  startDateInput,
-		EndDate:    strings.TrimSpace(endDateInput),
-	})
+	result, err := summarizeCommitsFlow.Run(ctx, input)
 	if err != nil {
 		log.Fatalf("Workflow error: %v", err)
 	}
