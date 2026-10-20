@@ -515,6 +515,19 @@ Here are the commits and file diffs:
 %s`, repoDesc, dateDesc, styleInstruction, commitsDigest)
 }
 
+// promptNonEmpty continuously prompts for input until a non-empty string is entered.
+func promptNonEmpty(reader *bufio.Reader, prompt, errPrompt string) string {
+	for {
+		fmt.Print(prompt)
+		val, err := reader.ReadString('\n')
+		val = strings.TrimSpace(val)
+		if val != "" || err != nil {
+			return val
+		}
+		fmt.Println(errPrompt)
+	}
+}
+
 // 5. CLI Entrypoint
 
 func main() {
@@ -542,14 +555,13 @@ func main() {
 	sourceChoice = strings.TrimSpace(sourceChoice)
 
 	isLocal := sourceChoice == "2" || strings.EqualFold(sourceChoice, "local")
+	sourceType := "remote"
+	if isLocal {
+		sourceType = "local"
+	}
 
 	var repoInput string
-	var branchInput string
-	var startDateInput string
-	var endDateInput string
-
 	if isLocal {
-		// --- Local Flow: Prompt for Directory & Validate ---
 		for {
 			fmt.Print("Enter local repository directory path [required]: ")
 			inputPath, err := reader.ReadString('\n')
@@ -570,64 +582,21 @@ func main() {
 			repoInput = cleanPath
 			break
 		}
-
-		fmt.Print("Enter branch name (leave blank for current HEAD): ")
-		branchInput, _ = reader.ReadString('\n')
-
-		for {
-			fmt.Print("Enter start date (YYYY-MM-DD) [required]: ")
-			var readErr error
-			startDateInput, readErr = reader.ReadString('\n')
-			startDateInput = strings.TrimSpace(startDateInput)
-			if startDateInput != "" || readErr != nil {
-				break
-			}
-			fmt.Println("Start date cannot be empty. Please enter a valid start date.")
-		}
-
-		fmt.Print("Enter end date (YYYY-MM-DD) [leave blank for current date]: ")
-		endDateInput, _ = reader.ReadString('\n')
 	} else {
-		// --- Remote Flow: Prompt for GitHub Repo (owner/repo) ---
-		for {
-			fmt.Print("Enter GitHub repository (owner/repo) [required]: ")
-			var readErr error
-			repoInput, readErr = reader.ReadString('\n')
-			repoInput = strings.TrimSpace(repoInput)
-			if repoInput != "" || readErr != nil {
-				break
-			}
-			fmt.Println("Repository cannot be empty. Please enter a valid owner/repo.")
-		}
-
-		fmt.Print("Enter branch name (leave blank for default branch): ")
-		branchInput, _ = reader.ReadString('\n')
-
-		for {
-			fmt.Print("Enter start date (YYYY-MM-DD) [required]: ")
-			var readErr error
-			startDateInput, readErr = reader.ReadString('\n')
-			startDateInput = strings.TrimSpace(startDateInput)
-			if startDateInput != "" || readErr != nil {
-				break
-			}
-			fmt.Println("Start date cannot be empty. Please enter a valid start date.")
-		}
-
-		fmt.Print("Enter end date (YYYY-MM-DD) [leave blank for current date]: ")
-		endDateInput, _ = reader.ReadString('\n')
+		repoInput = promptNonEmpty(reader, "Enter GitHub repository (owner/repo) [required]: ", "Repository cannot be empty. Please enter a valid owner/repo.")
 	}
 
-	sourceType := "remote"
-	if isLocal {
-		sourceType = "local"
-	}
+	fmt.Print("Enter branch name (leave blank for default / current HEAD): ")
+	branchInput, _ := reader.ReadString('\n')
+	startDateInput := promptNonEmpty(reader, "Enter start date (YYYY-MM-DD) [required]: ", "Start date cannot be empty. Please enter a valid start date.")
+	fmt.Print("Enter end date (YYYY-MM-DD) [leave blank for current date]: ")
+	endDateInput, _ := reader.ReadString('\n')
 
 	result, err := summarizeCommitsFlow.Run(ctx, RepoCommitInput{
-		Repo:       strings.TrimSpace(repoInput),
+		Repo:       repoInput,
 		SourceType: sourceType,
 		Branch:     strings.TrimSpace(branchInput),
-		StartDate:  strings.TrimSpace(startDateInput),
+		StartDate:  startDateInput,
 		EndDate:    strings.TrimSpace(endDateInput),
 	})
 	if err != nil {
