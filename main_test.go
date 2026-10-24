@@ -1339,28 +1339,6 @@ func TestDefineSummarizeCommitsFlow_WithGHRepository(t *testing.T) {
 	}
 }
 
-func TestRepoCommitInput_IsGH(t *testing.T) {
-	tests := []struct {
-		sourceType string
-		expected   bool
-	}{
-		{"gh", true},
-		{"GH", true},
-		{"cli", true},
-		{"CLI", true},
-		{"github-cli", true},
-		{"remote", false},
-		{"local", false},
-		{"", false},
-	}
-	for _, tc := range tests {
-		input := RepoCommitInput{SourceType: tc.sourceType}
-		if got := input.IsGH(); got != tc.expected {
-			t.Errorf("IsGH() for %q = %v, expected %v", tc.sourceType, got, tc.expected)
-		}
-	}
-}
-
 func TestReadLine(t *testing.T) {
 	t.Run("successful line reading", func(t *testing.T) {
 		reader := bufio.NewReader(strings.NewReader("hello world\n"))

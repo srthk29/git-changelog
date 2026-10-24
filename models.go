@@ -1,0 +1,70 @@
+package main
+
+import (
+	"strings"
+	"time"
+
+	"github.com/srthk29/git-changelog/github"
+	"github.com/srthk29/git-changelog/scanner"
+)
+
+// RepoCommitInput defines the input parameters for the commit summarization workflow.
+type RepoCommitInput struct {
+	Repo          string `json:"repo" jsonschema:"description=GitHub repository in owner/repo format or local repository directory path"`
+	SourceType    string `json:"sourceType,omitempty" jsonschema:"description=Source type: 'remote' (default) or 'local'"`
+	Branch        string `json:"branch,omitempty" jsonschema:"description=Branch name (leave empty for default branch / current HEAD)"`
+	StartDate     string `json:"startDate,omitempty" jsonschema:"description=Start date in YYYY-MM-DD format"`
+	EndDate       string `json:"endDate,omitempty" jsonschema:"description=End date in YYYY-MM-DD format (leave empty for current date)"`
+	DayWindow     string `json:"dayWindow,omitempty" jsonschema:"description=Day boundary window: 'standard' (12:00 AM - 11:59 PM) or '6am' (6:00 AM - 5:59 AM next day)"`
+	Timezone      string `json:"timezone,omitempty" jsonschema:"description=Timezone name (e.g. 'Asia/Kolkata', 'IST', 'UTC'). Defaults to DefaultTimezone"`
+	SummaryMode   string `json:"summaryMode,omitempty" jsonschema:"description=Summary mode: 'short' or 'detailed'"`
+	WriteToFile   bool   `json:"writeToFile,omitempty" jsonschema:"description=Whether to write summary to a markdown file"`
+	Filename      string `json:"filename,omitempty" jsonschema:"description=Optional filename when saving summary to file"`
+	FailOnSecrets bool   `json:"failOnSecrets,omitempty" jsonschema:"description=Whether to abort workflow if sensitive API keys/secrets are detected"`
+}
+
+// IsLocal returns true if the input specifies a local git repository.
+func (i RepoCommitInput) IsLocal() bool {
+	return strings.EqualFold(strings.TrimSpace(i.SourceType), "local")
+}
+
+// IsGH returns true if the input specifies GitHub CLI (gh) as the fetch source.
+func (i RepoCommitInput) IsGH() bool {
+	s := strings.ToLower(strings.TrimSpace(i.SourceType))
+	return s == "gh" || s == "cli" || s == "github-cli"
+}
+
+// WorkflowOutput defines the output structure produced by the summarization workflow.
+type WorkflowOutput struct {
+	Repo            string              `json:"repo"`
+	Branch          string              `json:"branch,omitempty"`
+	StartDate       string              `json:"startDate"`
+	EndDate         string              `json:"endDate"`
+	DayWindow       string              `json:"dayWindow,omitempty"`
+	Timezone        string              `json:"timezone,omitempty"`
+	CommitCount     int                 `json:"commitCount"`
+	SummaryType     string              `json:"summaryType"`
+	Summary         string              `json:"summary"`
+	SavedFilePath   string              `json:"savedFilePath,omitempty"`
+	SecretsDetected int                 `json:"secretsDetected"`
+	SecurityAudit   []scanner.LeakAudit `json:"securityAudit,omitempty"`
+}
+
+// UserPreferences represents user preferences for summary detail and file output.
+type UserPreferences struct {
+	SummaryMode string `json:"summaryMode"` // "short" or "detailed"
+	WriteToFile bool   `json:"writeToFile"`
+	Filename    string `json:"filename,omitempty"`
+}
+
+// ValidatedDates holds the parsed UTC time range for querying commits.
+type ValidatedDates struct {
+	Since time.Time
+	Until time.Time
+}
+
+// VettedCommits holds the sanitized commits and scanning audit results.
+type VettedCommits struct {
+	Commits []github.CommitDetail `json:"commits"`
+	Scan    scanner.ScanResult    `json:"scan"`
+}
