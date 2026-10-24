@@ -1,14 +1,11 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"flag"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/srthk29/git-changelog/github"
@@ -16,13 +13,6 @@ import (
 	"github.com/firebase/genkit/go/genkit"
 	"github.com/firebase/genkit/go/plugins/googlegenai"
 )
-
-
-
-
-// 4. Modular Workflow Step Helpers
-
-// 5. CLI Entrypoint
 
 func main() {
 	ctx := context.Background()
@@ -36,115 +26,7 @@ func main() {
 		exitFunc(130)
 	}()
 
-	// Parse optional CLI flags for automated or non-interactive runs
-	repoFlag := flag.String("repo", "", "GitHub repository (owner/repo) or local repository directory path")
-	sourceFlag := flag.String("source", "", "Source type: 'gh' (GitHub CLI, default), 'http' (GitHub REST API), or 'local' (local git repository)")
-	branchFlag := flag.String("branch", "", "Branch name (leave empty for default branch / current HEAD)")
-	startFlag := flag.String("start", "", "Start date in YYYY-MM-DD format")
-	endFlag := flag.String("end", "", "End date in YYYY-MM-DD format (defaults to current date)")
-	windowFlag := flag.String("day-window", "", "Day boundary window: 'standard' (12:00 AM - 11:59 PM) or '6am' (6:00 AM - 5:59 AM next day)")
-	tzFlag := flag.String("tz", "", "Timezone name (defaults to "+DefaultTimezone+", e.g. 'Asia/Kolkata', 'IST', 'UTC')")
-	modeFlag := flag.String("mode", "", "Summary mode: 'short' or 'detailed'")
-	writeFlag := flag.Bool("write", false, "Whether to write summary to a markdown file")
-	fileFlag := flag.String("file", "", "Optional filename when saving summary to file")
-	failOnSecretsFlag := flag.Bool("fail-on-secrets", false, "Abort workflow if sensitive API keys/secrets are detected")
-	flag.Parse()
-
-	var input RepoCommitInput
-
-	// If compulsory flags are provided, run directly without interactive prompts
-	if strings.TrimSpace(*repoFlag) != "" && strings.TrimSpace(*startFlag) != "" {
-		sourceType := strings.TrimSpace(*sourceFlag)
-		if sourceType == "" {
-			if github.IsGHInstalled() {
-				sourceType = "gh"
-			} else {
-				sourceType = "remote"
-			}
-		}
-		input = RepoCommitInput{
-			Repo:          strings.TrimSpace(*repoFlag),
-			SourceType:    sourceType,
-			Branch:        strings.TrimSpace(*branchFlag),
-			StartDate:     strings.TrimSpace(*startFlag),
-			EndDate:       strings.TrimSpace(*endFlag),
-			DayWindow:     strings.TrimSpace(*windowFlag),
-			Timezone:      strings.TrimSpace(*tzFlag),
-			SummaryMode:   strings.TrimSpace(*modeFlag),
-			WriteToFile:   *writeFlag,
-			Filename:      strings.TrimSpace(*fileFlag),
-			FailOnSecrets: *failOnSecretsFlag,
-		}
-	} else {
-		reader := bufio.NewReader(os.Stdin)
-
-		// --- CLI Prompt Step 1: Select Commit Fetch Source ---
-		fmt.Println("Select commit fetch source:")
-		fmt.Println("  [1] GitHub CLI (gh) [recommended, uses 'gh auth' login]")
-		fmt.Println("  [2] GitHub REST API (http) [uses GITHUB_TOKEN]")
-		fmt.Println("  [3] Local (Git repository)")
-		sourceChoice := readLine(reader, "Choose option (default 1): ")
-
-		var sourceType string
-		switch {
-		case sourceChoice == "2" || strings.EqualFold(sourceChoice, "http") || strings.EqualFold(sourceChoice, "remote"):
-			sourceType = "remote"
-		case sourceChoice == "3" || strings.EqualFold(sourceChoice, "local"):
-			sourceType = "local"
-		default:
-			sourceType = "gh"
-			if !github.IsGHInstalled() {
-				fmt.Println("Notice: 'gh' CLI was not found in PATH. Falling back to GitHub REST API (http).")
-				sourceType = "remote"
-			}
-		}
-
-		isLocal := sourceType == "local"
-
-		var repoInput string
-		if isLocal {
-			for {
-				inputPath := readLine(reader, "Enter local repository directory path [required]: ")
-				if inputPath == "" {
-					fmt.Println("Directory path cannot be empty. Please enter a valid directory path.")
-					continue
-				}
-
-				cleanPath, err := github.ValidateGitDir(inputPath)
-				if err != nil {
-					fmt.Printf("Invalid git repository: %v. Please try again.\n", err)
-					continue
-				}
-				repoInput = cleanPath
-				break
-			}
-		} else {
-			repoInput = promptNonEmpty(reader, "Enter GitHub repository (owner/repo) [required]: ", "Repository cannot be empty. Please enter a valid owner/repo.")
-		}
-
-		branchInput := readLine(reader, "Enter branch name (leave blank for default / current HEAD): ")
-		startDateInput := promptNonEmpty(reader, "Enter start date (YYYY-MM-DD) [required]: ", "Start date cannot be empty. Please enter a valid start date.")
-		endDateInput := readLine(reader, "Enter end date (YYYY-MM-DD) [leave blank for current date]: ")
-
-		fmt.Println("Select day boundary window:")
-		fmt.Println("  [1] Standard calendar day (12:00 AM - 11:59 PM)")
-		fmt.Println("  [2] Late-night shifted day (6:00 AM - 5:59 AM next day)")
-		windowChoice := readLine(reader, "Choose option (default 1): ")
-		dayWindow := DayWindowStandard
-		if windowChoice == "2" || strings.EqualFold(windowChoice, "6am") {
-			dayWindow = DayWindow6AM
-		}
-
-		input = RepoCommitInput{
-			Repo:       repoInput,
-			SourceType: sourceType,
-			Branch:     branchInput,
-			StartDate:  startDateInput,
-			EndDate:    endDateInput,
-			DayWindow:  dayWindow,
-			Timezone:   strings.TrimSpace(*tzFlag),
-		}
-	}
+	input := ParseCLIFlagsOrPrompt()
 
 	// Initialize Genkit and workflow flow after gathering/validating inputs
 	g := genkit.Init(ctx,
@@ -166,22 +48,5 @@ func main() {
 		log.Fatalf("Workflow error: %v", err)
 	}
 
-	if result.SecretsDetected > 0 {
-		fmt.Printf("\n⚠️  SECURITY AUDIT WARNING: %d sensitive API key(s)/secret(s) detected in git change log!\n", result.SecretsDetected)
-		for _, audit := range result.SecurityAudit {
-			loc := audit.Filename
-			if audit.Line > 0 {
-				loc = fmt.Sprintf("%s:%d", loc, audit.Line)
-			}
-			fmt.Printf("   • Commit [%s] - %s: %s (%s - redacted)\n", audit.CommitSHA, loc, audit.RuleID, audit.MaskedSecret)
-		}
-		fmt.Println("   -> All detected secrets were safely redacted before passing diffs to Gemini.")
-	}
-
-	fmt.Println("\n================ GENERATED SUMMARY ================")
-	fmt.Println(result.Summary)
-	fmt.Println("===================================================")
-	if result.SavedFilePath != "" {
-		fmt.Printf("\nSummary successfully written to: %s\n", result.SavedFilePath)
-	}
+	PrintWorkflowResult(result)
 }
