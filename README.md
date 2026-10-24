@@ -110,7 +110,12 @@ Based on these findings, the following updates were introduced:
     - `github/links_test.go`: Tests for `EnsureCommitLinks` (backticked SHA, bare SHA, full SHA, already-linked markdown links, raw URLs, code blocks, tables, edge cases) and `CommitURL`.
     - `github/local_test.go`: Unit tests for `ValidateGitDir` (empty, non-existent, file path, missing `.git`, valid git dir) and mocked `LocalGitRepository` operations (`ListCommits`, `GetCommit`, `GetCommitsWithChangesInRange`).
     - `scanner/scanner_test.go`: Tests for `BuiltinScanner` detecting GitHub, Google, AWS, OpenAI, Slack, and private keys, Gitleaks pipe execution, secret masking (`MaskSecret`), and redaction (`RedactText`).
-    - `main_test.go`: Workflow validation, programmatic execution, date ranges, local git repo validation, prompter delegation, mock generators, and verification that secret scanner redacts keys before prompts reach LLM mocks.
+    - `main_test.go`: Workflow validation, programmatic execution, date ranges, local git repo validation, prompter delegation, mock generators, timezone resolver (`GetTimezoneLocation`), 6 AM day window calculations, and verification that secret scanner redacts keys before prompts reach LLM mocks.
+
+12. **Configurable Timezone & Late-Night Day Boundary Window:**
+    - **Centralized Timezone Definition:** Single source of truth variable `DefaultTimezone = "Asia/Kolkata"` with robust resolver (`GetTimezoneLocation`) supporting easy toggling between IST (UTC+05:30) and UTC (or any IANA timezone).
+    - **Late-Night 6 AM Shift Window (`DayWindow6AM`):** Option to define a 24-hour cycle from 6:00:00 AM to 5:59:59 AM the next morning, attributing late-night coding sessions after midnight to the previous day's work.
+    - **CLI Flag & Interactive Support:** Added `-day-window` (`standard` or `6am`) and `-tz` flags alongside interactive selection prompts.
 
 ---
 
@@ -131,6 +136,8 @@ export GITHUB_USER_AGENT="YourAppOrUsername/1.0"      # Optional, defaults to Gi
 ```
 
 ### Run the Application
+
+#### Interactive Mode
 ```bash
 go run main.go
 ```
@@ -142,8 +149,14 @@ When prompted:
    - **Local**: Enter local repository directory path (e.g., `/path/to/myrepo` or `.`), which is validated for directory existence and `.git` presence, followed by branch name (or leave blank for current `HEAD`).
 3. Enter start date in `YYYY-MM-DD` format [required] (e.g., `2026-03-01`).
 4. Enter end date in `YYYY-MM-DD` format [optional] (leave blank to default to current date).
-5. Choose summary mode (`short` executive summary or `detailed` technical review).
-6. Optionally choose whether to export the output to a markdown file.
+5. Choose day boundary window: `[1] Standard calendar day (12:00 AM - 11:59 PM)` or `[2] Late-night shifted day (6:00 AM - 5:59 AM next day)`.
+6. Choose summary mode (`short` executive summary or `detailed` technical review).
+7. Optionally choose whether to export the output to a markdown file.
+
+#### Non-Interactive / Scripted Mode
+```bash
+go run main.go -repo srthk29/rss-sqlite3 -start 2026-10-18 -end 2026-10-20 -day-window 6am -mode detailed -write
+```
 
 ### Run Tests
 ```bash
