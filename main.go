@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/srthk29/git-changelog/github"
 	"github.com/srthk29/git-changelog/scanner"
@@ -25,40 +24,6 @@ import (
 	"github.com/firebase/genkit/go/plugins/middleware"
 )
 
-// DefaultTimezone specifies the default timezone for date calculations and day boundaries.
-// Easily toggle between "Asia/Kolkata" (IST, UTC+05:30) and "UTC" (or any IANA timezone).
-var DefaultTimezone = "Asia/Kolkata"
-
-const (
-	// DayWindowStandard defines a standard calendar day from 12:00:00 AM to 11:59:59 PM.
-	DayWindowStandard = "standard"
-	// DayWindow6AM defines a late-night shifted day from 6:00:00 AM to 5:59:59 AM the next day.
-	DayWindow6AM = "6am"
-)
-
-// GetTimezoneLocation resolves a timezone string into a *time.Location.
-// It gracefully falls back to a fixed offset (+05:30) for IST if system tzdata is unavailable.
-func GetTimezoneLocation(tzName string) *time.Location {
-	trimmed := strings.TrimSpace(tzName)
-	if trimmed == "" {
-		trimmed = DefaultTimezone
-	}
-	if strings.EqualFold(trimmed, "UTC") {
-		return time.UTC
-	}
-	if strings.EqualFold(trimmed, "IST") || strings.EqualFold(trimmed, "Asia/Kolkata") || strings.EqualFold(trimmed, "Asia/Calcutta") {
-		loc, err := time.LoadLocation("Asia/Kolkata")
-		if err == nil {
-			return loc
-		}
-		return time.FixedZone("IST", 5*3600+30*60)
-	}
-	loc, err := time.LoadLocation(trimmed)
-	if err != nil {
-		return time.UTC
-	}
-	return loc
-}
 
 
 // 2. Functional Options & Injectable Dependencies for the Workflow
@@ -259,87 +224,6 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 }
 
 // 4. Modular Workflow Step Helpers
-
-// ValidateAndNormalizeInput trims inputs, validates repository and date formats,
-// defaults missing EndDate to the current date, ensures StartDate <= EndDate,
-// and computes the UTC since/until range for querying commits based on active timezone and day window.
-func ValidateAndNormalizeInput(input *RepoCommitInput) (ValidatedDates, error) {
-	input.Repo = strings.TrimSpace(input.Repo)
-	input.SourceType = strings.TrimSpace(input.SourceType)
-	input.Branch = strings.TrimSpace(input.Branch)
-	input.StartDate = strings.TrimSpace(input.StartDate)
-	input.EndDate = strings.TrimSpace(input.EndDate)
-	input.SummaryMode = strings.TrimSpace(input.SummaryMode)
-	input.Filename = strings.TrimSpace(input.Filename)
-	input.DayWindow = strings.TrimSpace(input.DayWindow)
-	input.Timezone = strings.TrimSpace(input.Timezone)
-
-	loc := GetTimezoneLocation(input.Timezone)
-	if input.Timezone == "" {
-		input.Timezone = loc.String()
-	}
-
-	if input.DayWindow == "2" || strings.EqualFold(input.DayWindow, DayWindow6AM) {
-		input.DayWindow = DayWindow6AM
-	} else {
-		input.DayWindow = DayWindowStandard
-	}
-
-	if input.IsLocal() {
-		if input.Repo == "" {
-			return ValidatedDates{}, errors.New("compulsory input 'repo' (directory path) cannot be empty")
-		}
-		cleanDir, err := github.ValidateGitDir(input.Repo)
-		if err != nil {
-			return ValidatedDates{}, err
-		}
-		input.Repo = cleanDir
-	} else {
-		if input.Repo == "" || !strings.Contains(input.Repo, "/") {
-			return ValidatedDates{}, errors.New("compulsory input 'repo' must be in 'owner/repo' format")
-		}
-	}
-
-	if input.StartDate == "" {
-		return ValidatedDates{}, errors.New("compulsory input 'startDate' cannot be empty")
-	}
-
-	parsedStartDate, err := time.ParseInLocation("2006-01-02", input.StartDate, loc)
-	if err != nil {
-		return ValidatedDates{}, fmt.Errorf("compulsory input 'startDate' must be in YYYY-MM-DD format: %w", err)
-	}
-
-	if input.EndDate == "" {
-		now := time.Now().In(loc)
-		// For late-night 6 AM shift, if current time is before 6 AM, consider it the previous day's work
-		if input.DayWindow == DayWindow6AM && now.Hour() < 6 {
-			now = now.Add(-24 * time.Hour)
-		}
-		input.EndDate = now.Format("2006-01-02")
-	}
-
-	parsedEndDate, err := time.ParseInLocation("2006-01-02", input.EndDate, loc)
-	if err != nil {
-		return ValidatedDates{}, fmt.Errorf("input 'endDate' must be in YYYY-MM-DD format: %w", err)
-	}
-
-	if parsedStartDate.After(parsedEndDate) {
-		return ValidatedDates{}, fmt.Errorf("startDate (%s) cannot be after endDate (%s)", input.StartDate, input.EndDate)
-	}
-
-	var since, until time.Time
-	if input.DayWindow == DayWindow6AM {
-		// 6:00:00 AM on StartDate to 5:59:59 AM on the day after EndDate
-		since = parsedStartDate.Add(6 * time.Hour)
-		until = parsedEndDate.Add(24*time.Hour + 6*time.Hour - time.Second)
-	} else {
-		// 12:00:00 AM on StartDate to 11:59:59 PM on EndDate
-		since = parsedStartDate
-		until = parsedEndDate.Add(24*time.Hour - time.Second)
-	}
-
-	return ValidatedDates{Since: since.UTC(), Until: until.UTC()}, nil
-}
 
 // GenerateEmptyCommitsSummary returns the standardized message when no commits are found.
 func GenerateEmptyCommitsSummary(startDate, endDate string) string {
