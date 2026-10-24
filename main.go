@@ -3,10 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
-	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -23,98 +21,6 @@ import (
 
 
 // 4. Modular Workflow Step Helpers
-
-// ResolvePreferences determines the summary mode, file-writing flag, and output filename.
-// If input already provides SummaryMode, it uses the provided preferences without interactive prompting.
-// Otherwise, it delegates to the prompter function.
-func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount int, prompter PreferencePrompter) (UserPreferences, error) {
-	if input.SummaryMode != "" {
-		mode := "short"
-		if input.SummaryMode == "2" || strings.EqualFold(input.SummaryMode, "detailed") {
-			mode = "detailed"
-		}
-		filename := input.Filename
-		if input.WriteToFile && filename == "" {
-			filename = GenerateSummaryFilename(input.Repo, input.Branch, input.StartDate, input.EndDate)
-		}
-		return UserPreferences{
-			SummaryMode: mode,
-			WriteToFile: input.WriteToFile,
-			Filename:    filename,
-		}, nil
-	}
-
-	if prompter == nil {
-		prompter = DefaultCLISummaryPrompter
-	}
-	prefs, err := prompter(input.Repo, input.Branch, input.StartDate, input.EndDate, commitCount)
-	if err != nil {
-		return UserPreferences{}, err
-	}
-	if input.Filename != "" {
-		prefs.Filename = input.Filename
-	}
-	return prefs, nil
-}
-
-// DefaultCLISummaryPrompter interactively prompts the user via stdin for summary mode and file export.
-func DefaultCLISummaryPrompter(repo, branch, startDate, endDate string, commitCount int) (UserPreferences, error) {
-	reader := bufio.NewReader(os.Stdin)
-	repoDesc := FormatRepoDesc(repo, branch)
-	dateDesc := FormatDateDesc(startDate, endDate)
-
-	fmt.Printf("\nFound %d commit(s) for %s %s. How would you like the summary?\n", commitCount, repoDesc, dateDesc)
-	fmt.Print("Choose [1] Short summary or [2] Detailed summary (with TLDR, code changes & resume points) (default 1): ")
-	modeChoice, _ := reader.ReadString('\n')
-	modeChoice = strings.TrimSpace(modeChoice)
-
-	mode := "short"
-	if modeChoice == "2" || strings.EqualFold(modeChoice, "detailed") {
-		mode = "detailed"
-	}
-
-	fmt.Print("Write summary to a markdown file? (y/N): ")
-	fileChoice, _ := reader.ReadString('\n')
-	fileChoice = strings.TrimSpace(strings.ToLower(fileChoice))
-
-	writeToFile := fileChoice == "y" || fileChoice == "yes"
-	filename := GenerateSummaryFilename(repo, branch, startDate, endDate)
-
-	return UserPreferences{
-		SummaryMode: mode,
-		WriteToFile: writeToFile,
-		Filename:    filename,
-	}, nil
-}
-
-var exitFunc = os.Exit
-
-// readLine reads a single line from reader with the given prompt.
-// If the input stream is closed (EOF / Ctrl+D), it cleanly exits with code 0.
-func readLine(reader *bufio.Reader, prompt string) string {
-	fmt.Print(prompt)
-	val, err := reader.ReadString('\n')
-	if errors.Is(err, io.EOF) {
-		fmt.Println("\nInput stream closed. Exiting.")
-		exitFunc(0)
-		return ""
-	}
-	if err != nil {
-		log.Fatalf("Error reading input: %v", err)
-	}
-	return strings.TrimSpace(val)
-}
-
-// promptNonEmpty continuously prompts for input until a non-empty string is entered.
-func promptNonEmpty(reader *bufio.Reader, prompt, errPrompt string) string {
-	for {
-		val := readLine(reader, prompt)
-		if val != "" {
-			return val
-		}
-		fmt.Println(errPrompt)
-	}
-}
 
 // 5. CLI Entrypoint
 
