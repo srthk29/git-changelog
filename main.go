@@ -22,6 +22,41 @@ import (
 	"github.com/firebase/genkit/go/plugins/middleware"
 )
 
+// DefaultTimezone specifies the default timezone for date calculations and day boundaries.
+// Easily toggle between "Asia/Kolkata" (IST, UTC+05:30) and "UTC" (or any IANA timezone).
+var DefaultTimezone = "Asia/Kolkata"
+
+const (
+	// DayWindowStandard defines a standard calendar day from 12:00:00 AM to 11:59:59 PM.
+	DayWindowStandard = "standard"
+	// DayWindow6AM defines a late-night shifted day from 6:00:00 AM to 5:59:59 AM the next day.
+	DayWindow6AM = "6am"
+)
+
+// GetTimezoneLocation resolves a timezone string into a *time.Location.
+// It gracefully falls back to a fixed offset (+05:30) for IST if system tzdata is unavailable.
+func GetTimezoneLocation(tzName string) *time.Location {
+	trimmed := strings.TrimSpace(tzName)
+	if trimmed == "" {
+		trimmed = DefaultTimezone
+	}
+	if strings.EqualFold(trimmed, "UTC") {
+		return time.UTC
+	}
+	if strings.EqualFold(trimmed, "IST") || strings.EqualFold(trimmed, "Asia/Kolkata") || strings.EqualFold(trimmed, "Asia/Calcutta") {
+		loc, err := time.LoadLocation("Asia/Kolkata")
+		if err == nil {
+			return loc
+		}
+		return time.FixedZone("IST", 5*3600+30*60)
+	}
+	loc, err := time.LoadLocation(trimmed)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
 // 1. Define Input & Output Schemas for the Genkit Flow
 
 // RepoCommitInput defines the input parameters for the commit summarization workflow.
@@ -31,6 +66,8 @@ type RepoCommitInput struct {
 	Branch        string `json:"branch,omitempty" jsonschema:"description=Branch name (leave empty for default branch / current HEAD)"`
 	StartDate     string `json:"startDate,omitempty" jsonschema:"description=Start date in YYYY-MM-DD format"`
 	EndDate       string `json:"endDate,omitempty" jsonschema:"description=End date in YYYY-MM-DD format (leave empty for current date)"`
+	DayWindow     string `json:"dayWindow,omitempty" jsonschema:"description=Day boundary window: 'standard' (12:00 AM - 11:59 PM) or '6am' (6:00 AM - 5:59 AM next day)"`
+	Timezone      string `json:"timezone,omitempty" jsonschema:"description=Timezone name (e.g. 'Asia/Kolkata', 'IST', 'UTC'). Defaults to DefaultTimezone"`
 	SummaryMode   string `json:"summaryMode,omitempty" jsonschema:"description=Summary mode: 'short' or 'detailed'"`
 	WriteToFile   bool   `json:"writeToFile,omitempty" jsonschema:"description=Whether to write summary to a markdown file"`
 	Filename      string `json:"filename,omitempty" jsonschema:"description=Optional filename when saving summary to file"`
@@ -48,6 +85,8 @@ type WorkflowOutput struct {
 	Branch          string              `json:"branch,omitempty"`
 	StartDate       string              `json:"startDate"`
 	EndDate         string              `json:"endDate"`
+	DayWindow       string              `json:"dayWindow,omitempty"`
+	Timezone        string              `json:"timezone,omitempty"`
 	CommitCount     int                 `json:"commitCount"`
 	SummaryType     string              `json:"summaryType"`
 	Summary         string              `json:"summary"`
@@ -245,6 +284,8 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 				Branch:          input.Branch,
 				StartDate:       input.StartDate,
 				EndDate:         input.EndDate,
+				DayWindow:       input.DayWindow,
+				Timezone:        input.Timezone,
 				CommitCount:     len(commits),
 				SummaryType:     prefs.SummaryMode,
 				Summary:         summaryText,
@@ -260,7 +301,7 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 
 // ValidateAndNormalizeInput trims inputs, validates repository and date formats,
 // defaults missing EndDate to the current date, ensures StartDate <= EndDate,
-// and computes the UTC since/until range for querying commits.
+// and computes the UTC since/until range for querying commits based on active timezone and day window.
 func ValidateAndNormalizeInput(input *RepoCommitInput) (ValidatedDates, error) {
 	input.Repo = strings.TrimSpace(input.Repo)
 	input.SourceType = strings.TrimSpace(input.SourceType)
@@ -269,6 +310,19 @@ func ValidateAndNormalizeInput(input *RepoCommitInput) (ValidatedDates, error) {
 	input.EndDate = strings.TrimSpace(input.EndDate)
 	input.SummaryMode = strings.TrimSpace(input.SummaryMode)
 	input.Filename = strings.TrimSpace(input.Filename)
+	input.DayWindow = strings.TrimSpace(input.DayWindow)
+	input.Timezone = strings.TrimSpace(input.Timezone)
+
+	loc := GetTimezoneLocation(input.Timezone)
+	if input.Timezone == "" {
+		input.Timezone = loc.String()
+	}
+
+	if input.DayWindow == "2" || strings.EqualFold(input.DayWindow, DayWindow6AM) {
+		input.DayWindow = DayWindow6AM
+	} else {
+		input.DayWindow = DayWindowStandard
+	}
 
 	if input.IsLocal() {
 		if input.Repo == "" {
@@ -289,16 +343,21 @@ func ValidateAndNormalizeInput(input *RepoCommitInput) (ValidatedDates, error) {
 		return ValidatedDates{}, errors.New("compulsory input 'startDate' cannot be empty")
 	}
 
-	parsedStartDate, err := time.Parse("2006-01-02", input.StartDate)
+	parsedStartDate, err := time.ParseInLocation("2006-01-02", input.StartDate, loc)
 	if err != nil {
 		return ValidatedDates{}, fmt.Errorf("compulsory input 'startDate' must be in YYYY-MM-DD format: %w", err)
 	}
 
 	if input.EndDate == "" {
-		input.EndDate = time.Now().Format("2006-01-02")
+		now := time.Now().In(loc)
+		// For late-night 6 AM shift, if current time is before 6 AM, consider it the previous day's work
+		if input.DayWindow == DayWindow6AM && now.Hour() < 6 {
+			now = now.Add(-24 * time.Hour)
+		}
+		input.EndDate = now.Format("2006-01-02")
 	}
 
-	parsedEndDate, err := time.Parse("2006-01-02", input.EndDate)
+	parsedEndDate, err := time.ParseInLocation("2006-01-02", input.EndDate, loc)
 	if err != nil {
 		return ValidatedDates{}, fmt.Errorf("input 'endDate' must be in YYYY-MM-DD format: %w", err)
 	}
@@ -307,10 +366,18 @@ func ValidateAndNormalizeInput(input *RepoCommitInput) (ValidatedDates, error) {
 		return ValidatedDates{}, fmt.Errorf("startDate (%s) cannot be after endDate (%s)", input.StartDate, input.EndDate)
 	}
 
-	since := parsedStartDate.UTC()
-	until := parsedEndDate.UTC().Add(24*time.Hour - time.Second)
+	var since, until time.Time
+	if input.DayWindow == DayWindow6AM {
+		// 6:00:00 AM on StartDate to 5:59:59 AM on the day after EndDate
+		since = parsedStartDate.Add(6 * time.Hour)
+		until = parsedEndDate.Add(24*time.Hour + 6*time.Hour - time.Second)
+	} else {
+		// 12:00:00 AM on StartDate to 11:59:59 PM on EndDate
+		since = parsedStartDate
+		until = parsedEndDate.Add(24*time.Hour - time.Second)
+	}
 
-	return ValidatedDates{Since: since, Until: until}, nil
+	return ValidatedDates{Since: since.UTC(), Until: until.UTC()}, nil
 }
 
 // GenerateEmptyCommitsSummary returns the standardized message when no commits are found.
@@ -540,6 +607,8 @@ func main() {
 	branchFlag := flag.String("branch", "", "Branch name (leave empty for default branch / current HEAD)")
 	startFlag := flag.String("start", "", "Start date in YYYY-MM-DD format")
 	endFlag := flag.String("end", "", "End date in YYYY-MM-DD format (defaults to current date)")
+	windowFlag := flag.String("day-window", "", "Day boundary window: 'standard' (12:00 AM - 11:59 PM) or '6am' (6:00 AM - 5:59 AM next day)")
+	tzFlag := flag.String("tz", "", "Timezone name (defaults to "+DefaultTimezone+", e.g. 'Asia/Kolkata', 'IST', 'UTC')")
 	modeFlag := flag.String("mode", "", "Summary mode: 'short' or 'detailed'")
 	writeFlag := flag.Bool("write", false, "Whether to write summary to a markdown file")
 	fileFlag := flag.String("file", "", "Optional filename when saving summary to file")
@@ -567,6 +636,8 @@ func main() {
 			Branch:        strings.TrimSpace(*branchFlag),
 			StartDate:     strings.TrimSpace(*startFlag),
 			EndDate:       strings.TrimSpace(*endFlag),
+			DayWindow:     strings.TrimSpace(*windowFlag),
+			Timezone:      strings.TrimSpace(*tzFlag),
 			SummaryMode:   strings.TrimSpace(*modeFlag),
 			WriteToFile:   *writeFlag,
 			Filename:      strings.TrimSpace(*fileFlag),
@@ -621,12 +692,25 @@ func main() {
 		fmt.Print("Enter end date (YYYY-MM-DD) [leave blank for current date]: ")
 		endDateInput, _ := reader.ReadString('\n')
 
+		fmt.Println("Select day boundary window:")
+		fmt.Println("  [1] Standard calendar day (12:00 AM - 11:59 PM)")
+		fmt.Println("  [2] Late-night shifted day (6:00 AM - 5:59 AM next day)")
+		fmt.Print("Choose option (default 1): ")
+		windowChoice, _ := reader.ReadString('\n')
+		windowChoice = strings.TrimSpace(windowChoice)
+		dayWindow := DayWindowStandard
+		if windowChoice == "2" || strings.EqualFold(windowChoice, "6am") {
+			dayWindow = DayWindow6AM
+		}
+
 		input = RepoCommitInput{
 			Repo:       repoInput,
 			SourceType: sourceType,
 			Branch:     strings.TrimSpace(branchInput),
 			StartDate:  startDateInput,
 			EndDate:    strings.TrimSpace(endDateInput),
+			DayWindow:  dayWindow,
+			Timezone:   strings.TrimSpace(*tzFlag),
 		}
 	}
 

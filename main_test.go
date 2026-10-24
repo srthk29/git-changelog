@@ -328,8 +328,11 @@ func TestDefineSummarizeCommitsFlow_DateRange(t *testing.T) {
 	if mockRepo.lastRepo != "golang/go" {
 		t.Errorf("expected repo 'golang/go', got %q", mockRepo.lastRepo)
 	}
-	expectedSince, _ := time.Parse(time.RFC3339, "2026-03-10T00:00:00Z")
-	expectedUntil, _ := time.Parse(time.RFC3339, "2026-03-15T23:59:59Z")
+	loc := GetTimezoneLocation("")
+	parsedStart, _ := time.ParseInLocation("2006-01-02", "2026-03-10", loc)
+	parsedEnd, _ := time.ParseInLocation("2006-01-02", "2026-03-15", loc)
+	expectedSince := parsedStart.UTC()
+	expectedUntil := parsedEnd.Add(24*time.Hour - time.Second).UTC()
 	if !mockRepo.lastSince.Equal(expectedSince) {
 		t.Errorf("expected since %v, got %v", expectedSince, mockRepo.lastSince)
 	}
@@ -367,19 +370,21 @@ func TestDefineSummarizeCommitsFlow_DefaultEndDate(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	expectedEndDate := time.Now().Format("2006-01-02")
+	loc := GetTimezoneLocation("")
+	expectedEndDate := time.Now().In(loc).Format("2006-01-02")
 	if output.EndDate != expectedEndDate {
 		t.Errorf("expected EndDate to default to %q, got %q", expectedEndDate, output.EndDate)
 	}
 	if output.StartDate != "2026-03-10" {
 		t.Errorf("expected StartDate '2026-03-10', got %q", output.StartDate)
 	}
-	expectedSince, _ := time.Parse(time.RFC3339, "2026-03-10T00:00:00Z")
+	parsedStart, _ := time.ParseInLocation("2006-01-02", "2026-03-10", loc)
+	expectedSince := parsedStart.UTC()
 	if !mockRepo.lastSince.Equal(expectedSince) {
 		t.Errorf("expected since %v, got %v", expectedSince, mockRepo.lastSince)
 	}
-	parsedEnd, _ := time.Parse("2006-01-02", expectedEndDate)
-	expectedUntil := parsedEnd.UTC().Add(24*time.Hour - time.Second)
+	parsedEnd, _ := time.ParseInLocation("2006-01-02", expectedEndDate, loc)
+	expectedUntil := parsedEnd.Add(24*time.Hour - time.Second).UTC()
 	if !mockRepo.lastUntil.Equal(expectedUntil) {
 		t.Errorf("expected until %v, got %v", expectedUntil, mockRepo.lastUntil)
 	}
@@ -519,13 +524,19 @@ func TestValidateAndNormalizeInput(t *testing.T) {
 		if input.SummaryMode != "detailed" {
 			t.Errorf("expected summaryMode trimmed, got %q", input.SummaryMode)
 		}
-		expectedSince, _ := time.Parse(time.RFC3339, "2026-03-10T00:00:00Z")
-		expectedUntil, _ := time.Parse(time.RFC3339, "2026-03-15T23:59:59Z")
+		loc := GetTimezoneLocation("")
+		parsedStart, _ := time.ParseInLocation("2006-01-02", "2026-03-10", loc)
+		parsedEnd, _ := time.ParseInLocation("2006-01-02", "2026-03-15", loc)
+		expectedSince := parsedStart.UTC()
+		expectedUntil := parsedEnd.Add(24*time.Hour - time.Second).UTC()
 		if !dates.Since.Equal(expectedSince) {
 			t.Errorf("expected since %v, got %v", expectedSince, dates.Since)
 		}
 		if !dates.Until.Equal(expectedUntil) {
 			t.Errorf("expected until %v, got %v", expectedUntil, dates.Until)
+		}
+		if input.DayWindow != DayWindowStandard {
+			t.Errorf("expected dayWindow %q, got %q", DayWindowStandard, input.DayWindow)
 		}
 	})
 
@@ -538,12 +549,81 @@ func TestValidateAndNormalizeInput(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		expectedEndDate := time.Now().Format("2006-01-02")
+		loc := GetTimezoneLocation("")
+		expectedEndDate := time.Now().In(loc).Format("2006-01-02")
 		if input.EndDate != expectedEndDate {
 			t.Errorf("expected endDate to default to %q, got %q", expectedEndDate, input.EndDate)
 		}
 		if dates.Since.IsZero() || dates.Until.IsZero() {
 			t.Errorf("expected non-zero since/until dates")
+		}
+	})
+
+	t.Run("late night 6am day window", func(t *testing.T) {
+		input := RepoCommitInput{
+			Repo:      "golang/go",
+			StartDate: "2026-10-20",
+			EndDate:   "2026-10-20",
+			DayWindow: "6am",
+		}
+		dates, err := ValidateAndNormalizeInput(&input)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if input.DayWindow != DayWindow6AM {
+			t.Errorf("expected dayWindow %q, got %q", DayWindow6AM, input.DayWindow)
+		}
+		loc := GetTimezoneLocation("")
+		parsedStart, _ := time.ParseInLocation("2006-01-02", "2026-10-20", loc)
+		expectedSince := parsedStart.Add(6 * time.Hour).UTC()
+		expectedUntil := parsedStart.Add(24*time.Hour + 6*time.Hour - time.Second).UTC()
+		if !dates.Since.Equal(expectedSince) {
+			t.Errorf("expected since %v, got %v", expectedSince, dates.Since)
+		}
+		if !dates.Until.Equal(expectedUntil) {
+			t.Errorf("expected until %v, got %v", expectedUntil, dates.Until)
+		}
+	})
+
+	t.Run("explicit UTC timezone toggle", func(t *testing.T) {
+		input := RepoCommitInput{
+			Repo:      "golang/go",
+			StartDate: "2026-03-10",
+			EndDate:   "2026-03-15",
+			Timezone:  "UTC",
+		}
+		dates, err := ValidateAndNormalizeInput(&input)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		expectedSince, _ := time.Parse(time.RFC3339, "2026-03-10T00:00:00Z")
+		expectedUntil, _ := time.Parse(time.RFC3339, "2026-03-15T23:59:59Z")
+		if !dates.Since.Equal(expectedSince) {
+			t.Errorf("expected since %v, got %v", expectedSince, dates.Since)
+		}
+		if !dates.Until.Equal(expectedUntil) {
+			t.Errorf("expected until %v, got %v", expectedUntil, dates.Until)
+		}
+	})
+
+	t.Run("GetTimezoneLocation resolver", func(t *testing.T) {
+		if loc := GetTimezoneLocation("UTC"); loc != time.UTC {
+			t.Errorf("expected UTC location, got %v", loc)
+		}
+		istLoc := GetTimezoneLocation("IST")
+		_, offset := time.Now().In(istLoc).Zone()
+		if offset != 5*3600+30*60 {
+			t.Errorf("expected IST offset 19800, got %d", offset)
+		}
+		kolkataLoc := GetTimezoneLocation("Asia/Kolkata")
+		_, kOffset := time.Now().In(kolkataLoc).Zone()
+		if kOffset != 5*3600+30*60 {
+			t.Errorf("expected Asia/Kolkata offset 19800, got %d", kOffset)
+		}
+		defaultLoc := GetTimezoneLocation("")
+		_, dOffset := time.Now().In(defaultLoc).Zone()
+		if dOffset != 5*3600+30*60 {
+			t.Errorf("expected default offset 19800, got %d", dOffset)
 		}
 	})
 }
