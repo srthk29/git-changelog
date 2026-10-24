@@ -111,7 +111,12 @@ Based on these findings, the following updates were introduced:
     - `github/links_test.go`: Tests for `EnsureCommitLinks` (backticked SHA, bare SHA, full SHA, already-linked markdown links, raw URLs, code blocks, tables, edge cases) and `CommitURL`.
     - `github/local_test.go`: Unit tests for `ValidateGitDir` (empty, non-existent, file path, missing `.git`, valid git dir) and mocked `LocalGitRepository` operations (`ListCommits`, `GetCommit`, `GetCommitsWithChangesInRange`).
     - `scanner/scanner_test.go`: Tests for `BuiltinScanner` detecting GitHub, Google, AWS, OpenAI, Slack, and private keys, Gitleaks pipe execution, secret masking (`MaskSecret`), and redaction (`RedactText`).
-    - `main_test.go`: Workflow validation, programmatic execution, date ranges, local git repo validation, `WithGHRepository` routing, `IsGH` checks, prompter delegation, mock generators, timezone resolver (`GetTimezoneLocation`), 6 AM day window calculations, and verification that secret scanner redacts keys before prompts reach LLM mocks.
+    - `workflow_test.go`: Workflow validation, programmatic execution, date ranges, local git repo validation, `WithGHRepository` routing, mock generators, prompter delegation, and verification that secret scanner redacts keys before prompts reach LLM mocks.
+    - `timezone_test.go`: Timezone resolver (`GetTimezoneLocation`), 6 AM late-night day window calculations, and date range normalization (`ValidateAndNormalizeInput`).
+    - `prompt_test.go`: LLM prompt formatting (`BuildSummaryPrompt`), remote vs local commit formatting, and summary filename generation.
+    - `cli_test.go`: Terminal preference resolution (`ResolvePreferences`), interactive stdin reading (`readLine`, `promptNonEmpty`).
+    - `models_test.go`: Input helper method tests (`IsGH`, `IsLocal`).
+    - `main_test.go`: Backward-compatible adapter tests for GitHub HTTP communication and header parsing.
 
 12. **Configurable Timezone & Late-Night Day Boundary Window:**
     - **Centralized Timezone Definition:** Single source of truth variable `DefaultTimezone = "Asia/Kolkata"` with robust resolver (`GetTimezoneLocation`) supporting easy toggling between IST (UTC+05:30) and UTC (or any IANA timezone).
@@ -146,7 +151,7 @@ export GITHUB_USER_AGENT="YourAppOrUsername/1.0"      # Optional, defaults to Gi
 
 #### Interactive Mode
 ```bash
-go run main.go
+go run .
 ```
 
 When prompted:
@@ -162,7 +167,7 @@ When prompted:
 
 #### Non-Interactive / Scripted Mode
 ```bash
-go run main.go -repo srthk29/rss-sqlite3 -source gh -start 2026-10-18 -end 2026-10-20 -day-window 6am -mode detailed -write
+go run . -repo srthk29/rss-sqlite3 -source gh -start 2026-10-18 -end 2026-10-20 -day-window 6am -mode detailed -write
 ```
 
 ### Run Tests
