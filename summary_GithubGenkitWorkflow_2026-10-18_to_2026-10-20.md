@@ -1,0 +1,6 @@
+### Executive Summary
+
+* **CLI Automation & Non-Interactive Support**: Added command-line flags (`-repo`, `-branch`, `-start`, `-mode`, `-fail-on-secrets`, etc.) to support scripted automation, while falling back gracefully to interactive prompts when inputs are omitted (`d268930`).
+* **Prompt Engineering & DRY Refactoring**: Unified detailed summary prompt generation between local and remote sources in `BuildSummaryPrompt` to prevent instruction drift, and consolidated interactive CLI prompt validation via a shared `promptNonEmpty` helper (`a8a0cf0`, `28683a5`).
+* **Module Renaming & Reference Updates**: Renamed the Go module from `genkit-github-summary` to `github.com/srthk29/git-changelog` and aligned imports, documentation, and ignore lists across the codebase (`7abe1e2`).
+* **Sample Summary Documentation**: Checked in a reference markdown summary (`rss-sqlite3`) illustrating the expected senior staff engineer output format, including TL;DR, technical deep-dive with code blocks, and resume bullet points (`61277fc`).
