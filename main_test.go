@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -1360,5 +1361,48 @@ func TestRepoCommitInput_IsGH(t *testing.T) {
 	}
 }
 
+func TestReadLine(t *testing.T) {
+	t.Run("successful line reading", func(t *testing.T) {
+		reader := bufio.NewReader(strings.NewReader("hello world\n"))
+		got := readLine(reader, "Prompt: ")
+		if got != "hello world" {
+			t.Errorf("expected 'hello world', got %q", got)
+		}
+	})
+
+	t.Run("EOF triggers exitFunc(0)", func(t *testing.T) {
+		origExit := exitFunc
+		defer func() { exitFunc = origExit }()
+
+		var exitedCode int
+		called := false
+		exitFunc = func(code int) {
+			called = true
+			exitedCode = code
+		}
+
+		reader := bufio.NewReader(strings.NewReader(""))
+		got := readLine(reader, "Prompt: ")
+		if !called {
+			t.Error("expected exitFunc to be called on EOF")
+		}
+		if exitedCode != 0 {
+			t.Errorf("expected exit code 0, got %d", exitedCode)
+		}
+		if got != "" {
+			t.Errorf("expected empty string on EOF exit, got %q", got)
+		}
+	})
+}
+
+func TestPromptNonEmpty(t *testing.T) {
+	t.Run("skips empty lines until valid value", func(t *testing.T) {
+		reader := bufio.NewReader(strings.NewReader("\n   \nvalid-input\n"))
+		got := promptNonEmpty(reader, "Prompt: ", "Error!")
+		if got != "valid-input" {
+			t.Errorf("expected 'valid-input', got %q", got)
+		}
+	})
+}
 
 

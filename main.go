@@ -6,10 +6,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/srthk29/git-changelog/github"
@@ -603,13 +606,29 @@ Here are the commits and file diffs:
 %s`, repoDesc, dateDesc, styleInstruction, commitsDigest)
 }
 
+var exitFunc = os.Exit
+
+// readLine reads a single line from reader with the given prompt.
+// If the input stream is closed (EOF / Ctrl+D), it cleanly exits with code 0.
+func readLine(reader *bufio.Reader, prompt string) string {
+	fmt.Print(prompt)
+	val, err := reader.ReadString('\n')
+	if errors.Is(err, io.EOF) {
+		fmt.Println("\nInput stream closed. Exiting.")
+		exitFunc(0)
+		return ""
+	}
+	if err != nil {
+		log.Fatalf("Error reading input: %v", err)
+	}
+	return strings.TrimSpace(val)
+}
+
 // promptNonEmpty continuously prompts for input until a non-empty string is entered.
 func promptNonEmpty(reader *bufio.Reader, prompt, errPrompt string) string {
 	for {
-		fmt.Print(prompt)
-		val, err := reader.ReadString('\n')
-		val = strings.TrimSpace(val)
-		if val != "" || err != nil {
+		val := readLine(reader, prompt)
+		if val != "" {
 			return val
 		}
 		fmt.Println(errPrompt)
@@ -620,6 +639,15 @@ func promptNonEmpty(reader *bufio.Reader, prompt, errPrompt string) string {
 
 func main() {
 	ctx := context.Background()
+
+	// Listen for termination signals (Ctrl+C / SIGTERM) to exit cleanly at any point
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigChan
+		fmt.Println("\nOperation cancelled.")
+		exitFunc(130)
+	}()
 
 	// Parse optional CLI flags for automated or non-interactive runs
 	repoFlag := flag.String("repo", "", "GitHub repository (owner/repo) or local repository directory path")
@@ -634,21 +662,6 @@ func main() {
 	fileFlag := flag.String("file", "", "Optional filename when saving summary to file")
 	failOnSecretsFlag := flag.Bool("fail-on-secrets", false, "Abort workflow if sensitive API keys/secrets are detected")
 	flag.Parse()
-
-	// Initialize Genkit with the Google AI plugin and default Gemini model
-	g := genkit.Init(ctx,
-		genkit.WithPlugins(&googlegenai.GoogleAI{}),
-		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
-	)
-
-	// Initialize GitHub remote, local, and GitHub CLI repositories
-	remoteRepo := github.NewRepository()
-	localRepo := github.NewLocalRepository()
-	ghRepo := github.NewGHCLIRepository()
-	summarizeCommitsFlow := DefineSummarizeCommitsFlow(g, remoteRepo,
-		WithLocalRepository(localRepo),
-		WithGHRepository(ghRepo),
-	)
 
 	var input RepoCommitInput
 
@@ -683,9 +696,7 @@ func main() {
 		fmt.Println("  [1] GitHub CLI (gh) [recommended, uses 'gh auth' login]")
 		fmt.Println("  [2] GitHub REST API (http) [uses GITHUB_TOKEN]")
 		fmt.Println("  [3] Local (Git repository)")
-		fmt.Print("Choose option (default 1): ")
-		sourceChoice, _ := reader.ReadString('\n')
-		sourceChoice = strings.TrimSpace(sourceChoice)
+		sourceChoice := readLine(reader, "Choose option (default 1): ")
 
 		var sourceType string
 		switch {
@@ -706,12 +717,7 @@ func main() {
 		var repoInput string
 		if isLocal {
 			for {
-				fmt.Print("Enter local repository directory path [required]: ")
-				inputPath, err := reader.ReadString('\n')
-				if err != nil && inputPath == "" {
-					log.Fatalf("Error reading input: %v", err)
-				}
-				inputPath = strings.TrimSpace(inputPath)
+				inputPath := readLine(reader, "Enter local repository directory path [required]: ")
 				if inputPath == "" {
 					fmt.Println("Directory path cannot be empty. Please enter a valid directory path.")
 					continue
@@ -729,18 +735,14 @@ func main() {
 			repoInput = promptNonEmpty(reader, "Enter GitHub repository (owner/repo) [required]: ", "Repository cannot be empty. Please enter a valid owner/repo.")
 		}
 
-		fmt.Print("Enter branch name (leave blank for default / current HEAD): ")
-		branchInput, _ := reader.ReadString('\n')
+		branchInput := readLine(reader, "Enter branch name (leave blank for default / current HEAD): ")
 		startDateInput := promptNonEmpty(reader, "Enter start date (YYYY-MM-DD) [required]: ", "Start date cannot be empty. Please enter a valid start date.")
-		fmt.Print("Enter end date (YYYY-MM-DD) [leave blank for current date]: ")
-		endDateInput, _ := reader.ReadString('\n')
+		endDateInput := readLine(reader, "Enter end date (YYYY-MM-DD) [leave blank for current date]: ")
 
 		fmt.Println("Select day boundary window:")
 		fmt.Println("  [1] Standard calendar day (12:00 AM - 11:59 PM)")
 		fmt.Println("  [2] Late-night shifted day (6:00 AM - 5:59 AM next day)")
-		fmt.Print("Choose option (default 1): ")
-		windowChoice, _ := reader.ReadString('\n')
-		windowChoice = strings.TrimSpace(windowChoice)
+		windowChoice := readLine(reader, "Choose option (default 1): ")
 		dayWindow := DayWindowStandard
 		if windowChoice == "2" || strings.EqualFold(windowChoice, "6am") {
 			dayWindow = DayWindow6AM
@@ -749,13 +751,28 @@ func main() {
 		input = RepoCommitInput{
 			Repo:       repoInput,
 			SourceType: sourceType,
-			Branch:     strings.TrimSpace(branchInput),
+			Branch:     branchInput,
 			StartDate:  startDateInput,
-			EndDate:    strings.TrimSpace(endDateInput),
+			EndDate:    endDateInput,
 			DayWindow:  dayWindow,
 			Timezone:   strings.TrimSpace(*tzFlag),
 		}
 	}
+
+	// Initialize Genkit and workflow flow after gathering/validating inputs
+	g := genkit.Init(ctx,
+		genkit.WithPlugins(&googlegenai.GoogleAI{}),
+		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
+	)
+
+	// Initialize GitHub remote, local, and GitHub CLI repositories
+	remoteRepo := github.NewRepository()
+	localRepo := github.NewLocalRepository()
+	ghRepo := github.NewGHCLIRepository()
+	summarizeCommitsFlow := DefineSummarizeCommitsFlow(g, remoteRepo,
+		WithLocalRepository(localRepo),
+		WithGHRepository(ghRepo),
+	)
 
 	result, err := summarizeCommitsFlow.Run(ctx, input)
 	if err != nil {
