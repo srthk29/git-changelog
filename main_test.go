@@ -1288,3 +1288,77 @@ func TestDefineSummarizeCommitsFlow_WithSecretScanner_CustomMock(t *testing.T) {
 	}
 }
 
+func TestDefineSummarizeCommitsFlow_WithGHRepository(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	mockGHRepo := &mockGithubRepository{
+		commits: []github.CommitDetail{
+			{
+				SHA:     "gh1234567890abcdef1234567890abcdef1234",
+				Author:  github.CommitAuthor{Name: "GH Developer", Date: time.Now()},
+				Message: "feat: implemented via github-cli",
+				Files: []github.FileChange{
+					{
+						Filename: "cli.go",
+						Status:   "modified",
+						Patch:    "@@ -1,1 +1,2 @@\n+gh cli",
+					},
+				},
+			},
+		},
+	}
+
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		return "Summary generated using GH CLI commits.", nil
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, nil,
+		WithGHRepository(mockGHRepo),
+		WithSummaryGenerator(mockGenerator),
+	)
+
+	output, err := flow.Run(ctx, RepoCommitInput{
+		Repo:        "owner/repo",
+		SourceType:  "gh",
+		Branch:      "main",
+		StartDate:   "2026-10-20",
+		EndDate:     "2026-10-20",
+		SummaryMode: "short",
+	})
+	if err != nil {
+		t.Fatalf("unexpected flow error: %v", err)
+	}
+
+	if output.CommitCount != 1 {
+		t.Errorf("expected 1 commit, got %d", output.CommitCount)
+	}
+	if mockGHRepo.lastRepo != "owner/repo" {
+		t.Errorf("expected repo owner/repo, got %q", mockGHRepo.lastRepo)
+	}
+}
+
+func TestRepoCommitInput_IsGH(t *testing.T) {
+	tests := []struct {
+		sourceType string
+		expected   bool
+	}{
+		{"gh", true},
+		{"GH", true},
+		{"cli", true},
+		{"CLI", true},
+		{"github-cli", true},
+		{"remote", false},
+		{"local", false},
+		{"", false},
+	}
+	for _, tc := range tests {
+		input := RepoCommitInput{SourceType: tc.sourceType}
+		if got := input.IsGH(); got != tc.expected {
+			t.Errorf("IsGH() for %q = %v, expected %v", tc.sourceType, got, tc.expected)
+		}
+	}
+}
+
+
+

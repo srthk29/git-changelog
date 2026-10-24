@@ -79,6 +79,12 @@ func (i RepoCommitInput) IsLocal() bool {
 	return strings.EqualFold(strings.TrimSpace(i.SourceType), "local")
 }
 
+// IsGH returns true if the input specifies GitHub CLI (gh) as the fetch source.
+func (i RepoCommitInput) IsGH() bool {
+	s := strings.ToLower(strings.TrimSpace(i.SourceType))
+	return s == "gh" || s == "cli" || s == "github-cli"
+}
+
 // WorkflowOutput defines the output structure produced by the summarization workflow.
 type WorkflowOutput struct {
 	Repo            string              `json:"repo"`
@@ -131,6 +137,7 @@ type FlowConfig struct {
 	Generator SummaryGenerator
 	Writer    FileWriter
 	LocalRepo github.Repository
+	GHRepo    github.Repository
 	Scanner   scanner.SecretScanner
 }
 
@@ -165,6 +172,13 @@ func WithLocalRepository(lr github.Repository) FlowOption {
 	}
 }
 
+// WithGHRepository configures a custom GitHub CLI repository implementation.
+func WithGHRepository(ghRepo github.Repository) FlowOption {
+	return func(cfg *FlowConfig) {
+		cfg.GHRepo = ghRepo
+	}
+}
+
 // WithSecretScanner configures a custom secret scanner for vetting git commit diffs.
 func WithSecretScanner(s scanner.SecretScanner) FlowOption {
 	return func(cfg *FlowConfig) {
@@ -183,6 +197,7 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 		Generator: DefaultSummaryGenerator,
 		Writer:    os.WriteFile,
 		LocalRepo: github.NewLocalRepository(),
+		GHRepo:    github.NewGHCLIRepository(),
 		Scanner:   scanner.NewDefaultScanner(),
 	}
 	for _, opt := range opts {
@@ -201,6 +216,11 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 			commits, err := genkit.Run(ctx, "fetchCommitsAndDiffs", func() ([]github.CommitDetail, error) {
 				if input.IsLocal() {
 					return cfg.LocalRepo.GetCommitsWithChangesInRange(ctx, input.Repo, input.Branch, dates.Since, dates.Until)
+				}
+				if input.IsGH() {
+					if cfg.GHRepo != nil {
+						return cfg.GHRepo.GetCommitsWithChangesInRange(ctx, input.Repo, input.Branch, dates.Since, dates.Until)
+					}
 				}
 				return repo.GetCommitsWithChangesInRange(ctx, input.Repo, input.Branch, dates.Since, dates.Until)
 			})
@@ -603,7 +623,7 @@ func main() {
 
 	// Parse optional CLI flags for automated or non-interactive runs
 	repoFlag := flag.String("repo", "", "GitHub repository (owner/repo) or local repository directory path")
-	sourceFlag := flag.String("source", "", "Source type: 'remote' (default) or 'local'")
+	sourceFlag := flag.String("source", "", "Source type: 'gh' (GitHub CLI, default), 'http' (GitHub REST API), or 'local' (local git repository)")
 	branchFlag := flag.String("branch", "", "Branch name (leave empty for default branch / current HEAD)")
 	startFlag := flag.String("start", "", "Start date in YYYY-MM-DD format")
 	endFlag := flag.String("end", "", "End date in YYYY-MM-DD format (defaults to current date)")
@@ -621,18 +641,30 @@ func main() {
 		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
 	)
 
-	// Initialize GitHub remote and local repositories
+	// Initialize GitHub remote, local, and GitHub CLI repositories
 	remoteRepo := github.NewRepository()
 	localRepo := github.NewLocalRepository()
-	summarizeCommitsFlow := DefineSummarizeCommitsFlow(g, remoteRepo, WithLocalRepository(localRepo))
+	ghRepo := github.NewGHCLIRepository()
+	summarizeCommitsFlow := DefineSummarizeCommitsFlow(g, remoteRepo,
+		WithLocalRepository(localRepo),
+		WithGHRepository(ghRepo),
+	)
 
 	var input RepoCommitInput
 
 	// If compulsory flags are provided, run directly without interactive prompts
 	if strings.TrimSpace(*repoFlag) != "" && strings.TrimSpace(*startFlag) != "" {
+		sourceType := strings.TrimSpace(*sourceFlag)
+		if sourceType == "" {
+			if github.IsGHInstalled() {
+				sourceType = "gh"
+			} else {
+				sourceType = "remote"
+			}
+		}
 		input = RepoCommitInput{
 			Repo:          strings.TrimSpace(*repoFlag),
-			SourceType:    strings.TrimSpace(*sourceFlag),
+			SourceType:    sourceType,
 			Branch:        strings.TrimSpace(*branchFlag),
 			StartDate:     strings.TrimSpace(*startFlag),
 			EndDate:       strings.TrimSpace(*endFlag),
@@ -646,19 +678,30 @@ func main() {
 	} else {
 		reader := bufio.NewReader(os.Stdin)
 
-		// --- CLI Prompt Step 1: Select Local or Remote Fetch Source ---
+		// --- CLI Prompt Step 1: Select Commit Fetch Source ---
 		fmt.Println("Select commit fetch source:")
-		fmt.Println("  [1] Remote (GitHub repository)")
-		fmt.Println("  [2] Local (Git repository)")
+		fmt.Println("  [1] GitHub CLI (gh) [recommended, uses 'gh auth' login]")
+		fmt.Println("  [2] GitHub REST API (http) [uses GITHUB_TOKEN]")
+		fmt.Println("  [3] Local (Git repository)")
 		fmt.Print("Choose option (default 1): ")
 		sourceChoice, _ := reader.ReadString('\n')
 		sourceChoice = strings.TrimSpace(sourceChoice)
 
-		isLocal := sourceChoice == "2" || strings.EqualFold(sourceChoice, "local")
-		sourceType := "remote"
-		if isLocal {
+		var sourceType string
+		switch {
+		case sourceChoice == "2" || strings.EqualFold(sourceChoice, "http") || strings.EqualFold(sourceChoice, "remote"):
+			sourceType = "remote"
+		case sourceChoice == "3" || strings.EqualFold(sourceChoice, "local"):
 			sourceType = "local"
+		default:
+			sourceType = "gh"
+			if !github.IsGHInstalled() {
+				fmt.Println("Notice: 'gh' CLI was not found in PATH. Falling back to GitHub REST API (http).")
+				sourceType = "remote"
+			}
 		}
+
+		isLocal := sourceType == "local"
 
 		var repoInput string
 		if isLocal {
