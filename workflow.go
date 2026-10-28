@@ -117,6 +117,16 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 			}
 
 			// --- STEP 2: Read All Commits & File Changes in Date Range (Traced Sub-step) ---
+			if input.CacheDir != "" || input.NoCache {
+				cs := github.NewFileAuditStore(input.CacheDir, input.NoCache)
+				if hr, ok := repo.(*github.HTTPRepository); ok {
+					hr.SetCacheStore(cs)
+				}
+				if ghr, ok := cfg.GHRepo.(*github.GHCLIRepository); ok {
+					ghr.SetCacheStore(cs)
+				}
+			}
+
 			cfg.Progress.Start("Fetching commits and file changes...")
 			commits, err := genkit.Run(ctx, "fetchCommitsAndDiffs", func() ([]github.CommitDetail, error) {
 				if input.IsLocal() {

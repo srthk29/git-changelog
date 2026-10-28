@@ -21,6 +21,8 @@ type RepoCommitInput struct {
 	WriteToFile   bool   `json:"writeToFile,omitempty" jsonschema:"description=Whether to write summary to a markdown file"`
 	Filename      string `json:"filename,omitempty" jsonschema:"description=Optional filename when saving summary to file"`
 	OutputDir     string `json:"outputDir,omitempty" jsonschema:"description=Optional directory to save the summary file"`
+	CacheDir      string `json:"cacheDir,omitempty" jsonschema:"description=Optional directory to cache and audit GitHub API requests (defaults to .cache/github)"`
+	NoCache       bool   `json:"noCache,omitempty" jsonschema:"description=Whether to bypass reading from cache (always fetch fresh live responses while saving audits)"`
 	FailOnSecrets bool   `json:"failOnSecrets,omitempty" jsonschema:"description=Whether to abort workflow if sensitive API keys/secrets are detected"`
 }
 

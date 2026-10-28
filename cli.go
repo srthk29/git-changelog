@@ -125,6 +125,8 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	fileFlag := flag.String("file", "", "Optional filename when saving summary to file")
 	outDirFlag := flag.String("out-dir", "", "Directory to save the summary file (defaults to current directory)")
 	outputDirFlag := flag.String("output-dir", "", "Alias for -out-dir")
+	cacheDirFlag := flag.String("cache-dir", "", "Directory to cache and audit GitHub API requests (defaults to .cache/github)")
+	noCacheFlag := flag.Bool("no-cache", false, "Bypass reading from cache (always fetch fresh live responses while saving audits)")
 	failOnSecretsFlag := flag.Bool("fail-on-secrets", false, "Abort workflow if sensitive API keys/secrets are detected")
 	flag.Parse()
 
@@ -132,6 +134,8 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	if outDir == "" {
 		outDir = strings.TrimSpace(*outputDirFlag)
 	}
+	cacheDir := strings.TrimSpace(*cacheDirFlag)
+	noCache := *noCacheFlag
 
 	// If compulsory flags are provided, run directly without interactive prompts
 	if strings.TrimSpace(*repoFlag) != "" && strings.TrimSpace(*startFlag) != "" {
@@ -155,6 +159,8 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 			WriteToFile:   *writeFlag,
 			Filename:      strings.TrimSpace(*fileFlag),
 			OutputDir:     outDir,
+			CacheDir:      cacheDir,
+			NoCache:       noCache,
 			FailOnSecrets: *failOnSecretsFlag,
 		}
 	}
@@ -227,6 +233,8 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 		DayWindow:  dayWindow,
 		Timezone:   strings.TrimSpace(*tzFlag),
 		OutputDir:  outDir,
+		CacheDir:   cacheDir,
+		NoCache:    noCache,
 	}
 }
 

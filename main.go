@@ -34,10 +34,11 @@ func main() {
 		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
 	)
 
-	// Initialize GitHub remote, local, and GitHub CLI repositories
-	remoteRepo := github.NewRepository()
+	// Initialize GitHub remote, local, and GitHub CLI repositories with audit cache store
+	cacheStore := github.NewFileAuditStore(input.CacheDir, input.NoCache)
+	remoteRepo := github.NewRepository(github.WithCacheStore(cacheStore))
 	localRepo := github.NewLocalRepository()
-	ghRepo := github.NewGHCLIRepository()
+	ghRepo := github.NewGHCLIRepository(github.WithGHCacheStore(cacheStore))
 	summarizeCommitsFlow := DefineSummarizeCommitsFlow(g, remoteRepo,
 		WithLocalRepository(localRepo),
 		WithGHRepository(ghRepo),
