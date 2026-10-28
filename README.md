@@ -142,6 +142,18 @@ Based on these findings, the following updates were introduced:
     - **Animated CLI Spinners:** Integrated `TerminalSpinner` providing real-time visual progress during commit retrieval, secret scanning, Gemini summarization, and file writing with automatic TTY detection.
     - **Output Directory Flag:** Added `-out-dir` (alias `-output-dir`) to save generated markdown files to designated folders instead of cluttering the repository root. Automatic parent directory creation with `os.MkdirAll`.
 
+18. **Filesystem Auditing & Selective GitHub Caching Layer (`FileAuditStore`):**
+    - **Unified Store for HTTP REST and GitHub CLI (`gh`):** Both `HTTPRepository` and `GHCLIRepository` share `FileAuditStore` to persist every request and response to disk for auditing and reuse. Commit diffs fetched by one client can be read by the other.
+    - **Selective Cache Lookup Policy:**
+      - **`/commits/{sha}` Cache Hits:** Git commit SHAs are immutable. Once fetched, requests for individual commit details check disk cache first (`.cache/github/<repo>/commits/<sha>.json`) and avoid redundant API/CLI calls.
+      - **Live Queries for Commit Lists:** Commit listings (`/commits?since=...&until=...`) and other endpoints are always queried live to discover new commits and updated branch tips, with full query parameters and responses saved to `.cache/github/<repo>/queries/` for auditing.
+    - **Credential Redaction in Audit Records:** Outgoing request headers (`Authorization: Bearer [REDACTED]`, cookies, API keys) and URL query tokens are sanitized before writing to disk.
+    - **Structured Audit Envelopes:** Every record captures `timestamp`, `duration_ms`, `source` (`"http"` or `"gh"`), sanitized request, status code, response headers, and raw response body.
+    - **CLI Flags:**
+      - `-cache-dir <path>`: Customize audit and cache storage directory (defaults to `.cache/github`).
+      - `-no-cache`: Bypass reading from cache (forces fresh fetches while continuing to audit).
+
+
 ---
 
 ## 🚀 Setup & Usage
@@ -181,7 +193,12 @@ When prompted:
 
 #### Non-Interactive / Scripted Mode
 ```bash
+# Standard run with automatic GitHub CLI fetch and caching to .cache/github
 go run . -repo srthk29/rss-sqlite3 -source gh -start 2026-10-18 -end 2026-10-20 -day-window 6am -mode detailed -write -out-dir reports
+
+# Custom cache directory or bypass cache reading
+go run . -repo srthk29/rss-sqlite3 -start 2026-10-18 -cache-dir /tmp/my-gh-cache
+go run . -repo srthk29/rss-sqlite3 -start 2026-10-18 -no-cache
 ```
 
 ### Run Tests
