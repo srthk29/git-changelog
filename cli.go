@@ -60,6 +60,7 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 			SummaryMode: mode,
 			WriteToFile: input.WriteToFile,
 			Filename:    filename,
+			OutputDir:   input.OutputDir,
 		}, nil
 	}
 
@@ -72,6 +73,9 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 	}
 	if input.Filename != "" {
 		prefs.Filename = input.Filename
+	}
+	if input.OutputDir != "" {
+		prefs.OutputDir = input.OutputDir
 	}
 	return prefs, nil
 }
@@ -119,8 +123,15 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	modeFlag := flag.String("mode", "", "Summary mode: 'short' or 'detailed'")
 	writeFlag := flag.Bool("write", false, "Whether to write summary to a markdown file")
 	fileFlag := flag.String("file", "", "Optional filename when saving summary to file")
+	outDirFlag := flag.String("out-dir", "", "Directory to save the summary file (defaults to current directory)")
+	outputDirFlag := flag.String("output-dir", "", "Alias for -out-dir")
 	failOnSecretsFlag := flag.Bool("fail-on-secrets", false, "Abort workflow if sensitive API keys/secrets are detected")
 	flag.Parse()
+
+	outDir := strings.TrimSpace(*outDirFlag)
+	if outDir == "" {
+		outDir = strings.TrimSpace(*outputDirFlag)
+	}
 
 	// If compulsory flags are provided, run directly without interactive prompts
 	if strings.TrimSpace(*repoFlag) != "" && strings.TrimSpace(*startFlag) != "" {
@@ -143,6 +154,7 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 			SummaryMode:   strings.TrimSpace(*modeFlag),
 			WriteToFile:   *writeFlag,
 			Filename:      strings.TrimSpace(*fileFlag),
+			OutputDir:     outDir,
 			FailOnSecrets: *failOnSecretsFlag,
 		}
 	}
@@ -214,6 +226,7 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 		EndDate:    endDateInput,
 		DayWindow:  dayWindow,
 		Timezone:   strings.TrimSpace(*tzFlag),
+		OutputDir:  outDir,
 	}
 }
 

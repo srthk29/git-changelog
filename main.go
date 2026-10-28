@@ -41,6 +41,7 @@ func main() {
 	summarizeCommitsFlow := DefineSummarizeCommitsFlow(g, remoteRepo,
 		WithLocalRepository(localRepo),
 		WithGHRepository(ghRepo),
+		WithProgressReporter(NewSpinner()),
 	)
 
 	result, err := summarizeCommitsFlow.Run(ctx, input)

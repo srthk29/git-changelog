@@ -52,6 +52,24 @@ func TestResolvePreferences(t *testing.T) {
 		}
 	})
 
+	t.Run("programmatic input with output directory", func(t *testing.T) {
+		input := RepoCommitInput{
+			Repo:        "owner/repo",
+			StartDate:   "2026-10-12",
+			EndDate:     "2026-10-12",
+			SummaryMode: "short",
+			WriteToFile: true,
+			OutputDir:   "custom_reports",
+		}
+		prefs, err := ResolvePreferences(ctx, input, 3, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if prefs.OutputDir != "custom_reports" {
+			t.Errorf("expected outputDir 'custom_reports', got %q", prefs.OutputDir)
+		}
+	})
+
 	t.Run("delegates to prompter when SummaryMode is empty", func(t *testing.T) {
 		input := RepoCommitInput{
 			Repo:      "owner/repo",

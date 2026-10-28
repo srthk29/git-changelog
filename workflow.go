@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/srthk29/git-changelog/github"
 	"github.com/srthk29/git-changelog/scanner"
@@ -32,6 +33,7 @@ type FlowConfig struct {
 	LocalRepo github.Repository
 	GHRepo    github.Repository
 	Scanner   scanner.SecretScanner
+	Progress  ProgressReporter
 }
 
 // FlowOption configures a FlowConfig for DefineSummarizeCommitsFlow.
@@ -79,6 +81,13 @@ func WithSecretScanner(s scanner.SecretScanner) FlowOption {
 	}
 }
 
+// WithProgressReporter configures a custom progress reporter (or spinner) for workflow steps.
+func WithProgressReporter(p ProgressReporter) FlowOption {
+	return func(cfg *FlowConfig) {
+		cfg.Progress = p
+	}
+}
+
 // DefineSummarizeCommitsFlow registers and returns the Genkit flow for summarizing GitHub commits.
 // It accepts a default remote github.Repository and optional FlowOption configurations, enabling idiomatic
 // Go dependency injection and effortless testing across remote and local repository workflows.
@@ -90,9 +99,13 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 		LocalRepo: github.NewLocalRepository(),
 		GHRepo:    github.NewGHCLIRepository(),
 		Scanner:   scanner.NewDefaultScanner(),
+		Progress:  NoopProgressReporter{},
 	}
 	for _, opt := range opts {
 		opt(&cfg)
+	}
+	if cfg.Progress == nil {
+		cfg.Progress = NoopProgressReporter{}
 	}
 
 	return genkit.DefineFlow(g, "summarizeGithubCommits",
@@ -104,6 +117,7 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 			}
 
 			// --- STEP 2: Read All Commits & File Changes in Date Range (Traced Sub-step) ---
+			cfg.Progress.Start("Fetching commits and file changes...")
 			commits, err := genkit.Run(ctx, "fetchCommitsAndDiffs", func() ([]github.CommitDetail, error) {
 				if input.IsLocal() {
 					return cfg.LocalRepo.GetCommitsWithChangesInRange(ctx, input.Repo, input.Branch, dates.Since, dates.Until)
@@ -116,11 +130,14 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 				return repo.GetCommitsWithChangesInRange(ctx, input.Repo, input.Branch, dates.Since, dates.Until)
 			})
 			if err != nil {
+				cfg.Progress.Fail(fmt.Sprintf("Failed to fetch commits: %v", err))
 				return WorkflowOutput{}, err
 			}
+			cfg.Progress.Success(fmt.Sprintf("Found %d commit(s)", len(commits)))
 
 			// --- STEP 3: Handle Zero Commits Early ---
 			if len(commits) == 0 {
+				cfg.Progress.Stop()
 				return WorkflowOutput{
 					Repo:        input.Repo,
 					Branch:      input.Branch,
@@ -140,6 +157,7 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 			}
 
 			// --- STEP 5: Vet Git Change Log for Secrets & API Keys (Traced Sub-step) ---
+			cfg.Progress.Start("Scanning git changelog for sensitive secrets...")
 			vetted, err := genkit.Run(ctx, "vetAndSanitizeSecrets", func() (VettedCommits, error) {
 				sanitized, res, scanErr := cfg.Scanner.ScanAndSanitize(ctx, commits)
 				if scanErr != nil {
@@ -151,20 +169,29 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 				return VettedCommits{Commits: sanitized, Scan: res}, nil
 			})
 			if err != nil {
+				cfg.Progress.Fail(fmt.Sprintf("Secret scanning error: %v", err))
 				return WorkflowOutput{}, err
 			}
 			sanitizedCommits := vetted.Commits
 			scanResult := vetted.Scan
+			if scanResult.TotalLeaks > 0 {
+				cfg.Progress.Success(fmt.Sprintf("Security audit completed (%d secret(s) detected and redacted)", scanResult.TotalLeaks))
+			} else {
+				cfg.Progress.Success("Security audit completed (no secrets detected)")
+			}
 
 			// --- STEP 6: Generate Summary via Gemini (Traced Sub-step) ---
+			cfg.Progress.Start("Generating senior engineering summary with Gemini...")
 			prompt := BuildSummaryPrompt(input.Repo, input.Branch, input.StartDate, input.EndDate, prefs.SummaryMode, sanitizedCommits, input.IsLocal())
 
 			rawSummary, err := genkit.Run(ctx, "generateSummaryText", func() (string, error) {
 				return cfg.Generator(ctx, g, prompt)
 			})
 			if err != nil {
+				cfg.Progress.Fail(fmt.Sprintf("Summary generation failed: %v", err))
 				return WorkflowOutput{}, err
 			}
+			cfg.Progress.Success("Summary generated successfully")
 
 			// --- STEP 7: Commit Links Integrity (Remote only) ---
 			// For local git repositories, clickable URLs for commit hashes are intentionally omitted.
@@ -178,15 +205,28 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 			// --- STEP 8: Optionally Write Summary to a File (Traced Sub-step) ---
 			var savedPath string
 			if prefs.WriteToFile {
+				cfg.Progress.Start("Writing summary to file...")
 				savedPath, err = genkit.Run(ctx, "writeSummaryToFile", func() (string, error) {
-					if err := cfg.Writer(prefs.Filename, []byte(summaryText), 0644); err != nil {
+					targetPath := prefs.Filename
+					if prefs.OutputDir != "" && !filepath.IsAbs(targetPath) {
+						targetPath = filepath.Join(prefs.OutputDir, targetPath)
+					}
+					targetDir := filepath.Dir(targetPath)
+					if targetDir != "" && targetDir != "." {
+						if err := os.MkdirAll(targetDir, 0755); err != nil {
+							return "", fmt.Errorf("failed to create output directory %s: %w", targetDir, err)
+						}
+					}
+					if err := cfg.Writer(targetPath, []byte(summaryText), 0644); err != nil {
 						return "", fmt.Errorf("failed to write summary file: %w", err)
 					}
-					return prefs.Filename, nil
+					return targetPath, nil
 				})
 				if err != nil {
+					cfg.Progress.Fail(fmt.Sprintf("Failed to write summary: %v", err))
 					return WorkflowOutput{}, err
 				}
+				cfg.Progress.Success(fmt.Sprintf("Summary saved to %s", savedPath))
 			}
 
 			// --- STEP 9: Return Structured Workflow Result ---

@@ -780,3 +780,81 @@ func TestDefineSummarizeCommitsFlow_WithGHRepository(t *testing.T) {
 		t.Errorf("expected repo owner/repo, got %q", mockGHRepo.lastRepo)
 	}
 }
+
+func TestDefineSummarizeCommitsFlow_OutputDirAndProgress(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	mockRepo := &mockGithubRepository{
+		commits: []github.CommitDetail{
+			{
+				SHA:     "commit1234567890",
+				Author:  github.CommitAuthor{Name: "Alice"},
+				Message: "Add awesome feature",
+			},
+		},
+	}
+
+	var capturedPath string
+	mockWriter := func(filename string, data []byte, perm os.FileMode) error {
+		capturedPath = filename
+		return nil
+	}
+
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		return "Summary text", nil
+	}
+
+	type reporterCall struct {
+		method string
+		msg    string
+	}
+	var calls []reporterCall
+	mockReporter := &testReporter{
+		onCall: func(method, msg string) {
+			calls = append(calls, reporterCall{method: method, msg: msg})
+		},
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, mockRepo,
+		WithSummaryGenerator(mockGenerator),
+		WithFileWriter(mockWriter),
+		WithProgressReporter(mockReporter),
+	)
+
+	out, err := flow.Run(ctx, RepoCommitInput{
+		Repo:        "owner/repo",
+		StartDate:   "2026-10-15",
+		EndDate:     "2026-10-15",
+		SummaryMode: "short",
+		WriteToFile: true,
+		OutputDir:   "reports/nested",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	expectedPath := "reports/nested/summary_owner_repo_2026-10-15.md"
+	if out.SavedFilePath != expectedPath {
+		t.Errorf("expected SavedFilePath %q, got %q", expectedPath, out.SavedFilePath)
+	}
+	if capturedPath != expectedPath {
+		t.Errorf("expected capturedPath %q, got %q", expectedPath, capturedPath)
+	}
+
+	// Verify progress reporter received calls
+	if len(calls) == 0 {
+		t.Errorf("expected progress reporter to record calls")
+	}
+}
+
+type testReporter struct {
+	onCall func(method, msg string)
+}
+
+func (r *testReporter) Start(msg string)   { r.onCall("Start", msg) }
+func (r *testReporter) Update(msg string)  { r.onCall("Update", msg) }
+func (r *testReporter) Success(msg string) { r.onCall("Success", msg) }
+func (r *testReporter) Fail(msg string)    { r.onCall("Fail", msg) }
+func (r *testReporter) Stop()              { r.onCall("Stop", "") }
+

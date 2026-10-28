@@ -55,6 +55,7 @@ func ValidateAndNormalizeInput(input *RepoCommitInput) (ValidatedDates, error) {
 	input.EndDate = strings.TrimSpace(input.EndDate)
 	input.SummaryMode = strings.TrimSpace(input.SummaryMode)
 	input.Filename = strings.TrimSpace(input.Filename)
+	input.OutputDir = strings.TrimSpace(input.OutputDir)
 	input.DayWindow = strings.TrimSpace(input.DayWindow)
 	input.Timezone = strings.TrimSpace(input.Timezone)
 

@@ -20,6 +20,7 @@ type RepoCommitInput struct {
 	SummaryMode   string `json:"summaryMode,omitempty" jsonschema:"description=Summary mode: 'short' or 'detailed'"`
 	WriteToFile   bool   `json:"writeToFile,omitempty" jsonschema:"description=Whether to write summary to a markdown file"`
 	Filename      string `json:"filename,omitempty" jsonschema:"description=Optional filename when saving summary to file"`
+	OutputDir     string `json:"outputDir,omitempty" jsonschema:"description=Optional directory to save the summary file"`
 	FailOnSecrets bool   `json:"failOnSecrets,omitempty" jsonschema:"description=Whether to abort workflow if sensitive API keys/secrets are detected"`
 }
 
@@ -55,6 +56,7 @@ type UserPreferences struct {
 	SummaryMode string `json:"summaryMode"` // "short" or "detailed"
 	WriteToFile bool   `json:"writeToFile"`
 	Filename    string `json:"filename,omitempty"`
+	OutputDir   string `json:"outputDir,omitempty"`
 }
 
 // ValidatedDates holds the parsed UTC time range for querying commits.
