@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/srthk29/git-changelog/github"
@@ -53,12 +54,21 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 			mode = "detailed"
 		}
 		filename := input.Filename
+		targetKey := input.Repo
+		branchKey := input.Branch
+		if input.IsPathAnalysis() {
+			targetKey = input.Path
+			branchKey = filepath.Base(input.Path)
+			if ext := filepath.Ext(branchKey); ext != "" {
+				branchKey = strings.TrimSuffix(branchKey, ext)
+			}
+		}
 		if input.WriteToFile && filename == "" {
-			filename = GenerateSummaryFilename(mode, input.Branch, input.StartDate, input.EndDate)
+			filename = GenerateSummaryFilename(mode, branchKey, input.StartDate, input.EndDate)
 		}
 		outputDir := input.OutputDir
 		if input.WriteToFile && outputDir == "" {
-			outputDir = DefaultSummaryOutputDir(input.Repo)
+			outputDir = DefaultSummaryOutputDir(targetKey)
 		}
 		return UserPreferences{
 			SummaryMode: mode,
@@ -69,9 +79,22 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 	}
 
 	if prompter == nil {
-		prompter = DefaultCLISummaryPrompter
+		if input.IsPathAnalysis() {
+			prompter = DefaultCLIPathAnalysisPrompter
+		} else {
+			prompter = DefaultCLISummaryPrompter
+		}
 	}
-	prefs, err := prompter(input.Repo, input.Branch, input.StartDate, input.EndDate, commitCount)
+	targetKey := input.Repo
+	branchKey := input.Branch
+	if input.IsPathAnalysis() {
+		targetKey = input.Path
+		branchKey = filepath.Base(input.Path)
+		if ext := filepath.Ext(branchKey); ext != "" {
+			branchKey = strings.TrimSuffix(branchKey, ext)
+		}
+	}
+	prefs, err := prompter(targetKey, branchKey, input.StartDate, input.EndDate, commitCount)
 	if err != nil {
 		return UserPreferences{}, err
 	}
@@ -81,9 +104,43 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 	if input.OutputDir != "" {
 		prefs.OutputDir = input.OutputDir
 	} else if prefs.WriteToFile && prefs.OutputDir == "" {
-		prefs.OutputDir = DefaultSummaryOutputDir(input.Repo)
+		prefs.OutputDir = DefaultSummaryOutputDir(targetKey)
 	}
 	return prefs, nil
+}
+
+// DefaultCLIPathAnalysisPrompter interactively prompts the user for preferences during direct file/directory analysis.
+func DefaultCLIPathAnalysisPrompter(targetPath, branch, startDate, endDate string, fileCount int) (UserPreferences, error) {
+	reader := bufio.NewReader(os.Stdin)
+
+	fmt.Printf("\nFound %d file(s) for %s. How would you like the analysis?\n", fileCount, targetPath)
+	fmt.Print("Choose [1] Detailed analysis (with TLDR, architecture, code snippets & resume points) or [2] Short summary (default 1): ")
+	modeChoice, _ := reader.ReadString('\n')
+	modeChoice = strings.TrimSpace(modeChoice)
+
+	mode := "detailed"
+	if modeChoice == "2" || strings.EqualFold(modeChoice, "short") {
+		mode = "short"
+	}
+
+	fmt.Print("Write analysis to a markdown file? (y/N): ")
+	fileChoice, _ := reader.ReadString('\n')
+	fileChoice = strings.TrimSpace(strings.ToLower(fileChoice))
+
+	writeToFile := fileChoice == "y" || fileChoice == "yes"
+	var filename string
+	var outputDir string
+	if writeToFile {
+		filename = GenerateSummaryFilename(mode, branch, startDate, endDate)
+		outputDir = DefaultSummaryOutputDir(targetPath)
+	}
+
+	return UserPreferences{
+		SummaryMode: mode,
+		WriteToFile: writeToFile,
+		Filename:    filename,
+		OutputDir:   outputDir,
+	}, nil
 }
 
 // DefaultCLISummaryPrompter interactively prompts the user via stdin for summary mode and file export.
@@ -135,6 +192,7 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	modeFlag := flag.String("mode", "", "Summary mode: 'short' or 'detailed'")
 	writeFlag := flag.Bool("write", false, "Whether to write summary to a markdown file")
 	fileFlag := flag.String("file", "", "Optional filename when saving summary to file")
+	pathFlag := flag.String("path", "", "File path, comma-separated files, or directory path for direct code analysis")
 	outDirFlag := flag.String("out-dir", "", "Directory to save the summary file (defaults to report/{year}/{month}/{user}/{repo})")
 	cacheDirFlag := flag.String("cache-dir", "", "Directory to cache and audit GitHub API requests (defaults to .cache/github)")
 	noCacheFlag := flag.Bool("no-cache", false, "Bypass reading from cache (always fetch fresh live responses while saving audits)")
@@ -160,6 +218,28 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 		}
 	}
 	noCache := *noCacheFlag
+
+	// If direct file or directory path is provided, run directly without interactive prompts
+	if pathVal := strings.TrimSpace(*pathFlag); pathVal != "" {
+		if expanded, err := ExpandPath(pathVal); err == nil {
+			pathVal = expanded
+		}
+		mode := strings.TrimSpace(*modeFlag)
+		if mode == "" {
+			mode = "detailed"
+		}
+		return RepoCommitInput{
+			Path:          pathVal,
+			SourceType:    "path",
+			SummaryMode:   mode,
+			WriteToFile:   *writeFlag,
+			Filename:      fileVal,
+			OutputDir:     outDir,
+			CacheDir:      cacheDir,
+			NoCache:       noCache,
+			FailOnSecrets: *failOnSecretsFlag,
+		}
+	}
 
 	// If compulsory flags are provided, run directly without interactive prompts
 	if strings.TrimSpace(*repoFlag) != "" && strings.TrimSpace(*startFlag) != "" {
@@ -191,12 +271,28 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 
 	reader := bufio.NewReader(os.Stdin)
 
-	// --- CLI Prompt Step 1: Select Commit Fetch Source ---
-	fmt.Println("Select commit fetch source:")
+	// --- CLI Prompt Step 1: Select Commit Fetch / Analysis Source ---
+	fmt.Println("Select analysis source:")
 	fmt.Println("  [1] GitHub CLI (gh) [recommended, uses 'gh auth' login]")
 	fmt.Println("  [2] GitHub REST API (http) [uses GITHUB_TOKEN]")
-	fmt.Println("  [3] Local (Git repository)")
+	fmt.Println("  [3] Local Git repository (commit history)")
+	fmt.Println("  [4] Direct File(s) / Directory analysis")
 	sourceChoice := readLine(reader, "Choose option (default 1): ")
+
+	if sourceChoice == "4" || strings.EqualFold(sourceChoice, "files") || strings.EqualFold(sourceChoice, "path") {
+		pathInput := promptNonEmpty(reader, "Enter file path, comma-separated files, or directory path [required]: ", "Path cannot be empty. Please enter a valid file or directory path.")
+		return RepoCommitInput{
+			Path:          pathInput,
+			SourceType:    "path",
+			SummaryMode:   strings.TrimSpace(*modeFlag),
+			WriteToFile:   *writeFlag,
+			Filename:      fileVal,
+			OutputDir:     outDir,
+			CacheDir:      cacheDir,
+			NoCache:       noCache,
+			FailOnSecrets: *failOnSecretsFlag,
+		}
+	}
 
 	var sourceType string
 	switch {
@@ -265,15 +361,19 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 // PrintWorkflowResult displays security audits, summary output, and saved file location to the console.
 func PrintWorkflowResult(result WorkflowOutput) {
 	if result.SecretsDetected > 0 {
-		fmt.Printf("\n⚠️  SECURITY AUDIT WARNING: %d sensitive API key(s)/secret(s) detected in git change log!\n", result.SecretsDetected)
+		fmt.Printf("\n⚠️  SECURITY AUDIT WARNING: %d sensitive API key(s)/secret(s) detected in source code / change log!\n", result.SecretsDetected)
 		for _, audit := range result.SecurityAudit {
 			loc := audit.Filename
 			if audit.Line > 0 {
 				loc = fmt.Sprintf("%s:%d", loc, audit.Line)
 			}
-			fmt.Printf("   • Commit [%s] - %s: %s (%s - redacted)\n", audit.CommitSHA, loc, audit.RuleID, audit.MaskedSecret)
+			if audit.CommitSHA != "" && audit.CommitSHA != "source" {
+				fmt.Printf("   • Commit [%s] - %s: %s (%s - redacted)\n", audit.CommitSHA, loc, audit.RuleID, audit.MaskedSecret)
+			} else {
+				fmt.Printf("   • %s: %s (%s - redacted)\n", loc, audit.RuleID, audit.MaskedSecret)
+			}
 		}
-		fmt.Println("   -> All detected secrets were safely redacted before passing diffs to Gemini.")
+		fmt.Println("   -> All detected secrets were safely redacted before passing content to Gemini.")
 	}
 
 	fmt.Println("\n================ GENERATED SUMMARY ================")

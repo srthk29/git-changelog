@@ -218,3 +218,56 @@ IMPORTANT: If you mention any commit ID or hash, it MUST be formatted as a click
 Here are the commits and file diffs:
 %s`, repoDesc, dateDesc, styleInstruction, commitsDigest)
 }
+
+// BuildFileAnalysisPrompt constructs the LLM prompt for analyzing direct source files or directories.
+// It mandates an in-depth architectural breakdown and senior staff engineer resume bullet points.
+func BuildFileAnalysisPrompt(targetName, summaryMode string, files []SourceFile) string {
+	var builder strings.Builder
+	fmt.Fprintf(&builder, "Total Files Analyzed: %d (Target: %s)\n\n", len(files), targetName)
+
+	for i, f := range files {
+		fmt.Fprintf(&builder, "=== File #%d: %s (%d bytes) ===\n", i+1, f.Path, f.Size)
+		builder.WriteString("```\n")
+		builder.WriteString(f.Content)
+		if !strings.HasSuffix(f.Content, "\n") {
+			builder.WriteString("\n")
+		}
+		builder.WriteString("```\n\n")
+	}
+
+	var styleInstruction string
+	if summaryMode == "detailed" {
+		styleInstruction = fmt.Sprintf(`Provide a comprehensive, senior staff engineer-level technical breakdown of %s based strictly on the provided file contents.
+Strictly adhere to the following 4 structural requirements:
+
+1. TL;DR (Top Section - Required):
+   - Begin immediately at the very top with a "### TL;DR" section.
+   - Provide exactly 3 to 4 concise, high-impact bullet points summarizing the core responsibilities, technology stack, and primary engineering architecture of the component at a glance.
+
+2. In-Depth Component & Codebase Breakdown (Middle Section - Required):
+   - Group the analysis logically by file, package, or functional module.
+   - Clearly explain what each file or module does, its public interfaces/APIs, core structs/types, key functions, and business logic.
+   - MANDATORY CODE SNIPPETS: For each core component, you MUST include representative code snippets or blocks illustrating key structs, interfaces, algorithms, or execution flows directly from the analyzed files.
+
+3. System Architecture, Patterns & Reliability (Required):
+   - Detail the architectural and software design patterns used (e.g. Dependency Injection, Worker Pools, Observer, Middleware, Pipeline).
+   - Describe error handling strategies, concurrency models/thread safety, and system scalability or maintainability boundaries.
+
+4. Resume Bullet Points for Senior Engineers (Bottom Section - Required):
+   - Conclude with a dedicated section at the very bottom titled: "### Resume Bullet Points (Senior Engineer Impact)".
+   - Provide 3 to 5 bullet points that an engineer can directly add to their resume for these changes or components.
+   - These bullet points must strictly reflect what technical recruiters and engineering hiring managers look for in Senior / Staff Engineers:
+     * Focus on technical leadership, architectural decisions, system reliability, maintainability, scalability, and developer velocity.
+     * Use strong, active senior engineering action verbs (e.g. "Architected", "Spearheaded", "Engineered", "Designed", "Streamlined", "Refactored", "Optimized").
+     * Follow the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") incorporating specific technologies and measurable engineering outcomes derived from the analyzed code.`, targetName)
+	} else {
+		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary (3-5 bullet points) capturing what %s does, its primary modules, and core architectural responsibilities without low-level file clutter. Conclude with 2-3 Google X-Y-Z formula resume bullet points highlighting senior engineering impact.`, targetName)
+	}
+
+	return fmt.Sprintf(`You are a senior staff engineer reviewing and explaining the codebase for %s.
+
+%s
+
+Here are the source files:
+%s`, targetName, styleInstruction, builder.String())
+}

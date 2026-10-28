@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/srthk29/git-changelog/github"
 	"github.com/srthk29/git-changelog/scanner"
@@ -114,6 +115,10 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 			dates, err := ValidateAndNormalizeInput(&input)
 			if err != nil {
 				return WorkflowOutput{}, err
+			}
+
+			if input.IsPathAnalysis() {
+				return runPathAnalysisFlow(ctx, g, cfg, input)
 			}
 
 			// --- STEP 2: Read All Commits & File Changes in Date Range (Traced Sub-step) ---
@@ -271,4 +276,140 @@ func DefaultSummaryGenerator(ctx context.Context, g *genkit.Genkit, prompt strin
 		return "", fmt.Errorf("failed to generate summary: %w", err)
 	}
 	return resp.Text(), nil
+}
+
+// runPathAnalysisFlow executes the direct source file or directory analysis workflow.
+func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, input RepoCommitInput) (WorkflowOutput, error) {
+	// --- STEP 1: Collect files ---
+	cfg.Progress.Start(fmt.Sprintf("Collecting and reading source files from %s...", input.Path))
+	collectedRes, err := genkit.Run(ctx, "collectSourceFiles", func() (CollectedFilesResult, error) {
+		files, target, collectErr := CollectSourceFiles(input.Path, DefaultMaxTextBytes)
+		if collectErr != nil {
+			return CollectedFilesResult{}, collectErr
+		}
+		return CollectedFilesResult{Files: files, TargetName: target}, nil
+	})
+	if err != nil {
+		cfg.Progress.Fail(fmt.Sprintf("Failed to collect files: %v", err))
+		return WorkflowOutput{}, err
+	}
+	files := collectedRes.Files
+	targetName := collectedRes.TargetName
+	cfg.Progress.Success(fmt.Sprintf("Collected %d file(s) for analysis (%s)", len(files), targetName))
+
+	// --- STEP 2: Resolve user preferences ---
+	prefs, err := genkit.Run(ctx, "promptUserPreferences", func() (UserPreferences, error) {
+		return ResolvePreferences(ctx, input, len(files), cfg.Prompter)
+	})
+	if err != nil {
+		return WorkflowOutput{}, err
+	}
+
+	// --- STEP 3: Secret scanning ---
+	cfg.Progress.Start("Scanning source files for sensitive secrets...")
+	vetted, err := genkit.Run(ctx, "vetAndSanitizeSecrets", func() (VettedSourceFiles, error) {
+		changes := make([]github.FileChange, len(files))
+		for i, f := range files {
+			lines := strings.Split(f.Content, "\n")
+			var patchBuilder strings.Builder
+			fmt.Fprintf(&patchBuilder, "@@ -0,0 +1,%d @@\n", len(lines))
+			for _, line := range lines {
+				patchBuilder.WriteString("+")
+				patchBuilder.WriteString(line)
+				patchBuilder.WriteString("\n")
+			}
+			changes[i] = github.FileChange{
+				Filename: f.Path,
+				Patch:    patchBuilder.String(),
+			}
+		}
+		dummyCommit := github.CommitDetail{
+			SHA:     "source",
+			Message: fmt.Sprintf("Source file analysis for %s", targetName),
+			Files:   changes,
+		}
+		_, res, scanErr := cfg.Scanner.ScanAndSanitize(ctx, []github.CommitDetail{dummyCommit})
+		if scanErr != nil {
+			return VettedSourceFiles{}, fmt.Errorf("secret scanning failed: %w", scanErr)
+		}
+		if res.TotalLeaks > 0 && input.FailOnSecrets {
+			return VettedSourceFiles{Scan: res}, fmt.Errorf("secret scanning failed: %d sensitive API key(s)/secret(s) detected in source files", res.TotalLeaks)
+		}
+
+		sanitizedFiles := make([]SourceFile, len(files))
+		for i, f := range files {
+			sanitizedContent := f.Content
+			if len(res.Leaks) > 0 {
+				sanitizedContent = scanner.RedactText(f.Content, res.Leaks)
+			}
+			sanitizedFiles[i] = SourceFile{
+				Path:    f.Path,
+				Content: sanitizedContent,
+				Size:    int64(len(sanitizedContent)),
+			}
+		}
+		return VettedSourceFiles{Files: sanitizedFiles, Scan: res}, nil
+	})
+	if err != nil {
+		cfg.Progress.Fail(fmt.Sprintf("Secret scanning error: %v", err))
+		return WorkflowOutput{}, err
+	}
+	sanitizedFiles := vetted.Files
+	scanResult := vetted.Scan
+	if scanResult.TotalLeaks > 0 {
+		cfg.Progress.Success(fmt.Sprintf("Security audit completed (%d secret(s) detected and redacted)", scanResult.TotalLeaks))
+	} else {
+		cfg.Progress.Success("Security audit completed (no secrets detected)")
+	}
+
+	// --- STEP 4: Generate LLM analysis ---
+	cfg.Progress.Start("Generating detailed code breakdown and senior resume points with Gemini...")
+	prompt := BuildFileAnalysisPrompt(targetName, prefs.SummaryMode, sanitizedFiles)
+	rawSummary, err := genkit.Run(ctx, "generateSummaryText", func() (string, error) {
+		return cfg.Generator(ctx, g, prompt)
+	})
+	if err != nil {
+		cfg.Progress.Fail(fmt.Sprintf("Summary generation failed: %v", err))
+		return WorkflowOutput{}, err
+	}
+	cfg.Progress.Success("Analysis generated successfully")
+
+	// --- STEP 5: Optionally write to file ---
+	var savedPath string
+	if prefs.WriteToFile {
+		cfg.Progress.Start("Writing analysis to file...")
+		savedPath, err = genkit.Run(ctx, "writeSummaryToFile", func() (string, error) {
+			targetPath := prefs.Filename
+			if prefs.OutputDir != "" && !filepath.IsAbs(targetPath) {
+				targetPath = filepath.Join(prefs.OutputDir, targetPath)
+			}
+			targetDir := filepath.Dir(targetPath)
+			if targetDir != "" && targetDir != "." {
+				if err := os.MkdirAll(targetDir, 0755); err != nil {
+					return "", fmt.Errorf("failed to create output directory %s: %w", targetDir, err)
+				}
+			}
+			if err := cfg.Writer(targetPath, []byte(rawSummary), 0644); err != nil {
+				return "", fmt.Errorf("failed to write summary file: %w", err)
+			}
+			return targetPath, nil
+		})
+		if err != nil {
+			cfg.Progress.Fail(fmt.Sprintf("Failed to write summary: %v", err))
+			return WorkflowOutput{}, err
+		}
+		cfg.Progress.Success(fmt.Sprintf("Summary saved to %s", savedPath))
+	}
+
+	return WorkflowOutput{
+		Repo:            targetName,
+		StartDate:       input.StartDate,
+		EndDate:         input.EndDate,
+		CommitCount:     len(sanitizedFiles),
+		SummaryType:     prefs.SummaryMode,
+		Summary:         rawSummary,
+		SavedFilePath:   savedPath,
+		SecretsDetected: scanResult.TotalLeaks,
+		SecurityAudit:   scanResult.Audits,
+	}, nil
 }
