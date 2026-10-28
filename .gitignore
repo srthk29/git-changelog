@@ -3,3 +3,7 @@ genkit-github-summary
 git-changelog
 .cache/
 summary_*.md
+short_*.md
+detailed_*.md
+report/
+reports/

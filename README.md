@@ -140,7 +140,7 @@ Based on these findings, the following updates were introduced:
 
 17. **Progress Spinners & Custom Output Directory (`-out-dir`):**
     - **Animated CLI Spinners:** Integrated `TerminalSpinner` providing real-time visual progress during commit retrieval, secret scanning, Gemini summarization, and file writing with automatic TTY detection.
-    - **Output Directory Flag:** Added `-out-dir` (alias `-output-dir`) to save generated markdown files to designated folders instead of cluttering the repository root. Automatic parent directory creation with `os.MkdirAll`.
+    - **Output Directory Flag & Structured Archiving:** Added `-out-dir` to save generated markdown files to designated folders. Defaults to a structured archive: `report/{year}/{month}/{user}/{repo}/{summary_type}_{branch}_{dates}.md` (with automatic parent directory creation and home `~` path resolution).
 
 18. **Filesystem Auditing & Selective GitHub Caching Layer (`FileAuditStore`):**
     - **Unified Store for HTTP REST and GitHub CLI (`gh`):** Both `HTTPRepository` and `GHCLIRepository` share `FileAuditStore` to persist every request and response to disk for auditing and reuse. Commit diffs fetched by one client can be read by the other.
