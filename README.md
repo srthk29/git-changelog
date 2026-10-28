@@ -153,6 +153,17 @@ Based on these findings, the following updates were introduced:
       - `-cache-dir <path>`: Customize audit and cache storage directory (defaults to `.cache/github`).
       - `-no-cache`: Bypass reading from cache (forces fresh fetches while continuing to audit).
 
+19. **Direct File(s) & Directory Code Analysis (`-path`):**
+    - **Flexible Ingestion:** Ingest a single file (`-path main.go`), multiple comma-separated files (`-path "main.go, cli.go"`), glob patterns (`-path "github/*.go"`), or entire local directories (`-path ./scanner`).
+    - **Smart Filtering & Budgeting:** Automatically skips binaries, lockfiles (`go.sum`, `package-lock.json`), and ignored directories (`.git`, `node_modules`, `vendor`, `.cache`, build outputs). Caps total text at 500 KB to optimize processing speed and avoid model context exhaustion.
+    - **Security Vetting:** Scans source files through `scanner.SecretScanner` to mask and redact API keys or sensitive credentials before sending contents to Gemini.
+    - **Senior Engineer Breakdown & Resume Bullets:** Produces structured technical summaries containing:
+      * **TL;DR**: 3–4 concise bullet points summarizing system responsibilities and stack.
+      * **In-Depth Component Breakdown**: Detailed file-by-file explanations with mandatory code snippets.
+      * **System Architecture & Design Patterns**: Concurrency, worker pools, error handling boundaries.
+      * **Resume Bullet Points (Senior Engineer Impact)**: 3–5 Google X-Y-Z formula bullets ready for senior/staff engineering resumes.
+
+
 
 ---
 
@@ -181,18 +192,21 @@ go run .
 ```
 
 When prompted:
-1. Choose fetch source: `[1] GitHub CLI (gh) [recommended]`, `[2] GitHub REST API (http)`, or `[3] Local (Git repository)`.
+1. Choose analysis source: `[1] GitHub CLI (gh) [recommended]`, `[2] GitHub REST API (http)`, `[3] Local (Git repository)`, or `[4] Direct File(s) / Directory analysis`.
 2. Depending on the selected mode:
    - **GitHub CLI / REST**: Enter GitHub repository in `owner/repo` format (e.g., `golang/go`) and branch name (or leave blank for default branch).
-   - **Local**: Enter local repository directory path (e.g., `/path/to/myrepo` or `.`), which is validated for directory existence and `.git` presence, followed by branch name (or leave blank for current `HEAD`).
-3. Enter start date in `YYYY-MM-DD` format [required] (e.g., `2026-03-01`).
-4. Enter end date in `YYYY-MM-DD` format [optional] (leave blank to default to current date).
-5. Choose day boundary window: `[1] Standard calendar day (12:00 AM - 11:59 PM)` or `[2] Late-night shifted day (6:00 AM - 5:59 AM next day)`.
-6. Choose summary mode (`short` executive summary or `detailed` technical review).
-7. Optionally choose whether to export the output to a markdown file.
+   - **Local Git Repository**: Enter local repository directory path (e.g., `/path/to/myrepo` or `.`), which is validated for directory existence and `.git` presence, followed by branch name (or leave blank for current `HEAD`).
+   - **Direct File(s) / Directory**: Enter a file path, comma-separated files, or directory path (e.g., `main.go,cli.go` or `./scanner`).
+3. For git commit sources: enter start date in `YYYY-MM-DD` format and optional end date, followed by day boundary window.
+4. Choose summary mode (`short` executive summary or `detailed` technical review with code snippets & resume points).
+5. Optionally choose whether to export the output to a markdown file.
 
 #### Non-Interactive / Scripted Mode
 ```bash
+# Direct File / Directory Code Analysis
+go run . -path "./scanner" -mode detailed -write
+go run . -path "main.go, cli.go, prompt.go" -mode detailed -write
+
 # Standard run with automatic GitHub CLI fetch and caching to .cache/github
 go run . -repo srthk29/rss-sqlite3 -source gh -start 2026-10-18 -end 2026-10-20 -day-window 6am -mode detailed -write -out-dir reports
 
