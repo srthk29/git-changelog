@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -250,16 +251,20 @@ func (r *LocalGitRepository) GetCommit(ctx context.Context, repo string, sha str
 
 		adds, _ := strconv.Atoi(fields[0])
 		dels, _ := strconv.Atoi(fields[1])
-		filename := fields[2]
+		rawFilename := fields[2]
+		newFile, oldFile := ParseNumstatPath(rawFilename)
 
-		status, ok := statusMap[filename]
+		status, ok := statusMap[newFile]
 		if !ok {
 			status = "modified"
 		}
 
 		// 4. Fetch diff patch for this file
 		patch := "[no patch available - binary or unmodified]"
-		patchOut, pErr := r.runner(ctx, cleanDir, "git", "show", "--format=", "-p", sha, "--", filename)
+		patchOut, pErr := r.runner(ctx, cleanDir, "git", "show", "--format=", "-p", sha, "--", newFile)
+		if (pErr != nil || len(patchOut) == 0) && newFile != oldFile {
+			patchOut, pErr = r.runner(ctx, cleanDir, "git", "show", "--format=", "-p", sha, "--", oldFile)
+		}
 		if pErr == nil && len(patchOut) > 0 {
 			patchStr := strings.TrimSpace(string(patchOut))
 			if patchStr != "" {
@@ -272,7 +277,7 @@ func (r *LocalGitRepository) GetCommit(ctx context.Context, repo string, sha str
 		}
 
 		detail.Files = append(detail.Files, FileChange{
-			Filename:  filename,
+			Filename:  newFile,
 			Status:    status,
 			Additions: adds,
 			Deletions: dels,
@@ -281,6 +286,48 @@ func (r *LocalGitRepository) GetCommit(ctx context.Context, repo string, sha str
 	}
 
 	return detail, nil
+}
+
+// ParseNumstatPath parses a filename entry from 'git diff-tree --numstat'.
+// If the file was renamed, git formats it as 'old => new' or 'prefix/{old => new}/suffix'.
+// It returns the destination (new) path and the source (old) path. For non-renamed files,
+// both returned values equal the raw path.
+func ParseNumstatPath(rawPath string) (newPath, oldPath string) {
+	trimmed := strings.TrimSpace(rawPath)
+	if strings.HasPrefix(trimmed, "\"") && strings.HasSuffix(trimmed, "\"") {
+		if unquoted, err := strconv.Unquote(trimmed); err == nil {
+			trimmed = unquoted
+		}
+	}
+
+	if !strings.Contains(trimmed, " => ") {
+		return trimmed, trimmed
+	}
+
+	// Case 1: contains '{' and '}' e.g., 'dir/{old => new}/file.go' or '{old => new}/file.go'
+	openIdx := strings.Index(trimmed, "{")
+	closeIdx := strings.Index(trimmed, "}")
+	if openIdx != -1 && closeIdx != -1 && openIdx < closeIdx {
+		prefix := trimmed[:openIdx]
+		suffix := trimmed[closeIdx+1:]
+		inner := trimmed[openIdx+1 : closeIdx]
+		arrowParts := strings.Split(inner, " => ")
+		if len(arrowParts) == 2 {
+			oldPart := strings.TrimSpace(arrowParts[0])
+			newPart := strings.TrimSpace(arrowParts[1])
+			oldPath = path.Clean(prefix + oldPart + suffix)
+			newPath = path.Clean(prefix + newPart + suffix)
+			return newPath, oldPath
+		}
+	}
+
+	// Case 2: standard rename without braces e.g., 'old.go => new.go'
+	arrowParts := strings.Split(trimmed, " => ")
+	if len(arrowParts) == 2 {
+		return strings.TrimSpace(arrowParts[1]), strings.TrimSpace(arrowParts[0])
+	}
+
+	return trimmed, trimmed
 }
 
 // GetCommitsWithChanges queries all commits for a given date and branch from the local git repo.

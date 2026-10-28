@@ -195,6 +195,114 @@ func TestLocalGitRepository_Mocked(t *testing.T) {
 			t.Errorf("unexpected commit details: %+v", details[0])
 		}
 	})
+
+	t.Run("GetCommit with renamed file", func(t *testing.T) {
+		runner := func(ctx context.Context, dir string, name string, args ...string) ([]byte, error) {
+			if args[0] == "log" {
+				return []byte("renamesha\x1fAlice\x1f2026-10-15T10:00:00Z\x1fRename file commit"), nil
+			}
+			if args[0] == "diff-tree" && contains(args, "--name-status") {
+				return []byte("R100\told_main.go\tnew_main.go\n"), nil
+			}
+			if args[0] == "diff-tree" && contains(args, "--numstat") {
+				return []byte("5\t2\told_main.go => new_main.go\n"), nil
+			}
+			if args[0] == "show" {
+				file := args[len(args)-1]
+				if file != "new_main.go" {
+					return nil, fmt.Errorf("expected git show for new_main.go, got %s", file)
+				}
+				return []byte("diff of renamed file"), nil
+			}
+			return nil, fmt.Errorf("unexpected command: %v", args)
+		}
+
+		repo := NewLocalRepositoryWithRunner(runner)
+		detail, err := repo.GetCommit(context.Background(), gitDir, "renamesha")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(detail.Files) != 1 {
+			t.Fatalf("expected 1 file, got %d", len(detail.Files))
+		}
+		f := detail.Files[0]
+		if f.Filename != "new_main.go" {
+			t.Errorf("expected filename 'new_main.go', got %q", f.Filename)
+		}
+		if f.Status != "renamed" {
+			t.Errorf("expected status 'renamed', got %q", f.Status)
+		}
+		if f.Additions != 5 || f.Deletions != 2 {
+			t.Errorf("expected additions=5, deletions=2, got +%d/-%d", f.Additions, f.Deletions)
+		}
+		if f.Patch != "diff of renamed file" {
+			t.Errorf("expected patch 'diff of renamed file', got %q", f.Patch)
+		}
+	})
+}
+
+func TestParseNumstatPath(t *testing.T) {
+	tests := []struct {
+		name        string
+		rawPath     string
+		expectedNew string
+		expectedOld string
+	}{
+		{
+			name:        "simple non-renamed file",
+			rawPath:     "pkg/server/server.go",
+			expectedNew: "pkg/server/server.go",
+			expectedOld: "pkg/server/server.go",
+		},
+		{
+			name:        "root level rename",
+			rawPath:     "old.go => new.go",
+			expectedNew: "new.go",
+			expectedOld: "old.go",
+		},
+		{
+			name:        "nested directory rename with braces",
+			rawPath:     "pkg/{old => new}/util.go",
+			expectedNew: "pkg/new/util.go",
+			expectedOld: "pkg/old/util.go",
+		},
+		{
+			name:        "root to dir with braces",
+			rawPath:     "{old => new}/main.go",
+			expectedNew: "new/main.go",
+			expectedOld: "old/main.go",
+		},
+		{
+			name:        "move into subfolder with empty prefix in braces",
+			rawPath:     "pkg/{ => subpkg}/file.go",
+			expectedNew: "pkg/subpkg/file.go",
+			expectedOld: "pkg/file.go",
+		},
+		{
+			name:        "directory rename without suffix",
+			rawPath:     "dir/{old => new}",
+			expectedNew: "dir/new",
+			expectedOld: "dir/old",
+		},
+		{
+			name:        "quoted rename",
+			rawPath:     `"old space.go => new space.go"`,
+			expectedNew: "new space.go",
+			expectedOld: "old space.go",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gotNew, gotOld := ParseNumstatPath(tc.rawPath)
+			if gotNew != tc.expectedNew {
+				t.Errorf("expected newPath %q, got %q", tc.expectedNew, gotNew)
+			}
+			if gotOld != tc.expectedOld {
+				t.Errorf("expected oldPath %q, got %q", tc.expectedOld, gotOld)
+			}
+		})
+	}
 }
 
 func contains(slice []string, val string) bool {
