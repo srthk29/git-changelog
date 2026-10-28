@@ -261,17 +261,21 @@ func (r *LocalGitRepository) GetCommit(ctx context.Context, repo string, sha str
 
 		// 4. Fetch diff patch for this file
 		patch := "[no patch available - binary or unmodified]"
-		patchOut, pErr := r.runner(ctx, cleanDir, "git", "show", "--format=", "-p", sha, "--", newFile)
-		if (pErr != nil || len(patchOut) == 0) && newFile != oldFile {
-			patchOut, pErr = r.runner(ctx, cleanDir, "git", "show", "--format=", "-p", sha, "--", oldFile)
-		}
-		if pErr == nil && len(patchOut) > 0 {
-			patchStr := strings.TrimSpace(string(patchOut))
-			if patchStr != "" {
-				if len(patchStr) > 2000 {
-					patch = patchStr[:2000] + "\n... [patch truncated]"
-				} else {
-					patch = patchStr
+		if IsLockfile(newFile) {
+			patch = "[lockfile changes collapsed - dependency checksums updated]"
+		} else {
+			patchOut, pErr := r.runner(ctx, cleanDir, "git", "show", "--format=", "-p", sha, "--", newFile)
+			if (pErr != nil || len(patchOut) == 0) && newFile != oldFile {
+				patchOut, pErr = r.runner(ctx, cleanDir, "git", "show", "--format=", "-p", sha, "--", oldFile)
+			}
+			if pErr == nil && len(patchOut) > 0 {
+				patchStr := strings.TrimSpace(string(patchOut))
+				if patchStr != "" {
+					if len(patchStr) > 2000 {
+						patch = patchStr[:2000] + "\n... [patch truncated]"
+					} else {
+						patch = patchStr
+					}
 				}
 			}
 		}

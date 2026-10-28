@@ -139,11 +139,15 @@ func (r *GHCLIRepository) GetCommit(ctx context.Context, repo string, sha string
 	}
 
 	for _, f := range raw.Files {
-		patch := f.Patch
-		if patch == "" {
+		var patch string
+		if IsLockfile(f.Filename) {
+			patch = "[lockfile changes collapsed - dependency checksums updated]"
+		} else if f.Patch == "" {
 			patch = "[no patch available - binary or unmodified]"
-		} else if len(patch) > 2000 {
-			patch = patch[:2000] + "\n... [patch truncated]"
+		} else if len(f.Patch) > 2000 {
+			patch = truncatePatch(f.Patch, 2000)
+		} else {
+			patch = f.Patch
 		}
 
 		detail.Files = append(detail.Files, FileChange{

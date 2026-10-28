@@ -576,4 +576,52 @@ func TestFormatCommitsDigest(t *testing.T) {
 			t.Errorf("expected digest to contain %q, got:\n%s", expectedURL, digest)
 		}
 	})
+
+	t.Run("collapses lockfile diffs in digest", func(t *testing.T) {
+		commits := []CommitDetail{
+			{
+				SHA:     "lockfile123",
+				Author:  CommitAuthor{Name: "Alice"},
+				Message: "Update dependencies",
+				Files: []FileChange{
+					{
+						Filename:  "go.sum",
+						Status:    "modified",
+						Additions: 120,
+						Deletions: 45,
+						Patch:     "github.com/foo/bar v1.0.0 h1:abc... long checksum\n",
+					},
+					{
+						Filename:  "frontend/package-lock.json",
+						Status:    "modified",
+						Additions: 300,
+						Deletions: 150,
+						Patch:     "\"integrity\": \"sha512-longhash\"\n",
+					},
+					{
+						Filename:  "main.go",
+						Status:    "modified",
+						Additions: 2,
+						Deletions: 1,
+						Patch:     "+import \"github.com/foo/bar\"\n",
+					},
+				},
+			},
+		}
+
+		digest := FormatCommitsDigest(commits)
+		collapsedNotice := "[lockfile changes collapsed - dependency checksums updated]"
+		if !strings.Contains(digest, "go.sum (modified: +120 / -45)") {
+			t.Errorf("expected go.sum header in digest, got:\n%s", digest)
+		}
+		if !strings.Contains(digest, "frontend/package-lock.json (modified: +300 / -150)") {
+			t.Errorf("expected package-lock.json header in digest, got:\n%s", digest)
+		}
+		if strings.Count(digest, collapsedNotice) != 2 {
+			t.Errorf("expected 2 collapsed lockfile notices, got:\n%s", digest)
+		}
+		if !strings.Contains(digest, "+import \"github.com/foo/bar\"") {
+			t.Errorf("expected non-lockfile patch to remain intact, got:\n%s", digest)
+		}
+	})
 }
