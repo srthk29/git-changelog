@@ -108,6 +108,24 @@ func ValidateAndNormalizeInput(input *RepoCommitInput) (ValidatedDates, error) {
 		input.Timezone = loc.String()
 	}
 
+	if input.IsPathAnalysis() {
+		input.Path = strings.TrimSpace(input.Path)
+		if input.Path == "" {
+			return ValidatedDates{}, errors.New("compulsory input 'path' (file(s) or directory) cannot be empty")
+		}
+		if expanded, err := ExpandPath(input.Path); err == nil {
+			input.Path = expanded
+		}
+		today := time.Now().In(loc).Format("2006-01-02")
+		if input.StartDate == "" {
+			input.StartDate = today
+		}
+		if input.EndDate == "" {
+			input.EndDate = today
+		}
+		return ValidatedDates{}, nil
+	}
+
 	if input.DayWindow == "2" || strings.EqualFold(input.DayWindow, DayWindow6AM) {
 		input.DayWindow = DayWindow6AM
 	} else {

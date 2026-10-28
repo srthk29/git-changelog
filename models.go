@@ -21,9 +21,15 @@ type RepoCommitInput struct {
 	WriteToFile   bool   `json:"writeToFile,omitempty" jsonschema:"description=Whether to write summary to a markdown file"`
 	Filename      string `json:"filename,omitempty" jsonschema:"description=Optional filename when saving summary to file"`
 	OutputDir     string `json:"outputDir,omitempty" jsonschema:"description=Optional directory to save the summary file"`
+	Path          string `json:"path,omitempty" jsonschema:"description=File path, comma-separated files, or directory path for direct code analysis"`
 	CacheDir      string `json:"cacheDir,omitempty" jsonschema:"description=Optional directory to cache and audit GitHub API requests (defaults to .cache/github)"`
 	NoCache       bool   `json:"noCache,omitempty" jsonschema:"description=Whether to bypass reading from cache (always fetch fresh live responses while saving audits)"`
 	FailOnSecrets bool   `json:"failOnSecrets,omitempty" jsonschema:"description=Whether to abort workflow if sensitive API keys/secrets are detected"`
+}
+
+// IsPathAnalysis returns true if the input specifies direct file or directory code analysis.
+func (i RepoCommitInput) IsPathAnalysis() bool {
+	return strings.TrimSpace(i.Path) != "" || strings.EqualFold(strings.TrimSpace(i.SourceType), "files") || strings.EqualFold(strings.TrimSpace(i.SourceType), "path")
 }
 
 // IsLocal returns true if the input specifies a local git repository.
@@ -71,4 +77,16 @@ type ValidatedDates struct {
 type VettedCommits struct {
 	Commits []github.CommitDetail `json:"commits"`
 	Scan    scanner.ScanResult    `json:"scan"`
+}
+
+// VettedSourceFiles holds the sanitized source files and scanning audit results.
+type VettedSourceFiles struct {
+	Files []SourceFile       `json:"files"`
+	Scan  scanner.ScanResult `json:"scan"`
+}
+
+// CollectedFilesResult holds the collected source files and representative target name.
+type CollectedFilesResult struct {
+	Files      []SourceFile `json:"files"`
+	TargetName string       `json:"targetName"`
 }
