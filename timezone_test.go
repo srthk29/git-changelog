@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -197,6 +198,48 @@ func TestValidateAndNormalizeInput_LocalRepo(t *testing.T) {
 		}
 		if input.Repo != validGitDir {
 			t.Errorf("expected repo normalized to %s, got %s", validGitDir, input.Repo)
+		}
+	})
+
+	t.Run("ExpandPath and tilde normalization", func(t *testing.T) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			t.Fatalf("could not get home dir: %v", err)
+		}
+
+		res, err := ExpandPath("~/reports")
+		if err != nil {
+			t.Fatalf("unexpected ExpandPath error: %v", err)
+		}
+		expected := filepath.Join(home, "reports")
+		if res != expected {
+			t.Errorf("expected %q, got %q", expected, res)
+		}
+
+		empty, err := ExpandPath("")
+		if err != nil || empty != "" {
+			t.Errorf("expected empty string without error, got %q, %v", empty, err)
+		}
+
+		input := RepoCommitInput{
+			Repo:      "owner/repo",
+			StartDate: "2026-10-15",
+			OutputDir: "~/custom_reports",
+			Filename:  "~/summary.md",
+			CacheDir:  "~/.cache/test",
+		}
+		_, err = ValidateAndNormalizeInput(&input)
+		if err != nil {
+			t.Fatalf("unexpected validation error: %v", err)
+		}
+		if input.OutputDir != filepath.Join(home, "custom_reports") {
+			t.Errorf("expected OutputDir expanded to %s, got %s", filepath.Join(home, "custom_reports"), input.OutputDir)
+		}
+		if input.Filename != filepath.Join(home, "summary.md") {
+			t.Errorf("expected Filename expanded to %s, got %s", filepath.Join(home, "summary.md"), input.Filename)
+		}
+		if input.CacheDir != filepath.Join(home, ".cache/test") {
+			t.Errorf("expected CacheDir expanded to %s, got %s", filepath.Join(home, ".cache/test"), input.CacheDir)
 		}
 	})
 }

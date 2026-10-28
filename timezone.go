@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -19,6 +21,25 @@ const (
 	// DayWindow6AM defines a late-night shifted day from 6:00:00 AM to 5:59:59 AM the next day.
 	DayWindow6AM = "6am"
 )
+
+// ExpandPath expands leading tildes (~, ~/, or ~\) to the current user's home directory.
+func ExpandPath(p string) (string, error) {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return "", nil
+	}
+	if trimmed == "~" || strings.HasPrefix(trimmed, "~/") || strings.HasPrefix(trimmed, `~\`) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("failed to resolve home directory: %w", err)
+		}
+		if trimmed == "~" {
+			return home, nil
+		}
+		return filepath.Join(home, trimmed[2:]), nil
+	}
+	return trimmed, nil
+}
 
 // GetTimezoneLocation resolves a timezone string into a *time.Location.
 // It gracefully falls back to a fixed offset (+05:30) for IST if system tzdata is unavailable.
@@ -56,8 +77,31 @@ func ValidateAndNormalizeInput(input *RepoCommitInput) (ValidatedDates, error) {
 	input.SummaryMode = strings.TrimSpace(input.SummaryMode)
 	input.Filename = strings.TrimSpace(input.Filename)
 	input.OutputDir = strings.TrimSpace(input.OutputDir)
+	input.CacheDir = strings.TrimSpace(input.CacheDir)
 	input.DayWindow = strings.TrimSpace(input.DayWindow)
 	input.Timezone = strings.TrimSpace(input.Timezone)
+
+	if input.OutputDir != "" {
+		expanded, err := ExpandPath(input.OutputDir)
+		if err != nil {
+			return ValidatedDates{}, fmt.Errorf("invalid output directory %q: %w", input.OutputDir, err)
+		}
+		input.OutputDir = expanded
+	}
+	if input.Filename != "" {
+		expanded, err := ExpandPath(input.Filename)
+		if err != nil {
+			return ValidatedDates{}, fmt.Errorf("invalid filename %q: %w", input.Filename, err)
+		}
+		input.Filename = expanded
+	}
+	if input.CacheDir != "" {
+		expanded, err := ExpandPath(input.CacheDir)
+		if err != nil {
+			return ValidatedDates{}, fmt.Errorf("invalid cache directory %q: %w", input.CacheDir, err)
+		}
+		input.CacheDir = expanded
+	}
 
 	loc := GetTimezoneLocation(input.Timezone)
 	if input.Timezone == "" {
