@@ -1,3 +1,5 @@
 .genkit/
 genkit-github-summary
 git-changelog
+.cache/
+summary_*.md
