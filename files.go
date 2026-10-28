@@ -13,6 +13,20 @@ import (
 // ingested for direct file/directory analysis to prevent context window bloat and latency spikes.
 const DefaultMaxTextBytes int64 = 500 * 1024
 
+// FormatBytes formats byte counts into human-readable strings (e.g. 512 B, 28.4 KB, 1.2 MB).
+func FormatBytes(b int64) string {
+	const unit = 1024
+	if b < unit {
+		return fmt.Sprintf("%d B", b)
+	}
+	div, exp := int64(unit), 0
+	for n := b / unit; n >= unit; n /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
+}
+
 // SourceFile represents a single text/code file ingested for LLM analysis.
 type SourceFile struct {
 	Path    string `json:"path"`

@@ -61,6 +61,9 @@ func GenerateSummaryFilename(summaryMode, branch, startDate, endDate string) str
 	}
 
 	dateSlug := FormatDateTag(startDate, endDate)
+	if dateSlug == "" {
+		dateSlug = time.Now().Format("2006-01-02")
+	}
 	if branch != "" {
 		safeBranch := strings.ReplaceAll(strings.TrimSpace(branch), "/", "_")
 		return fmt.Sprintf("%s_%s_%s.md", mode, safeBranch, dateSlug)

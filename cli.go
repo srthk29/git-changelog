@@ -113,7 +113,18 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 func DefaultCLIPathAnalysisPrompter(targetPath, branch, startDate, endDate string, fileCount int) (UserPreferences, error) {
 	reader := bufio.NewReader(os.Stdin)
 
-	fmt.Printf("\nFound %d file(s) for %s. How would you like the analysis?\n", fileCount, targetPath)
+	targetDesc := targetPath
+	if strings.Contains(targetPath, ",") {
+		parts := strings.Split(targetPath, ",")
+		targetDesc = fmt.Sprintf("%d specified files", len(parts))
+	} else if filepath.IsAbs(targetPath) {
+		targetDesc = filepath.Base(filepath.Clean(targetPath))
+		if targetDesc == "/" || targetDesc == "." || targetDesc == "" {
+			targetDesc = targetPath
+		}
+	}
+
+	fmt.Printf("\nFound %d file(s) for %s. How would you like the analysis?\n", fileCount, targetDesc)
 	fmt.Print("Choose [1] Detailed analysis (with TLDR, architecture, code snippets & resume points) or [2] Short summary (default 1): ")
 	modeChoice, _ := reader.ReadString('\n')
 	modeChoice = strings.TrimSpace(modeChoice)
@@ -361,25 +372,41 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 // PrintWorkflowResult displays security audits, summary output, and saved file location to the console.
 func PrintWorkflowResult(result WorkflowOutput) {
 	if result.SecretsDetected > 0 {
-		fmt.Printf("\n⚠️  SECURITY AUDIT WARNING: %d sensitive API key(s)/secret(s) detected in source code / change log!\n", result.SecretsDetected)
+		if result.IsFileAnalysis {
+			fmt.Printf("\n⚠️  SECURITY AUDIT WARNING: %d sensitive API key(s)/secret(s) detected in source files!\n", result.SecretsDetected)
+		} else {
+			fmt.Printf("\n⚠️  SECURITY AUDIT WARNING: %d sensitive API key(s)/secret(s) detected in source code / change log!\n", result.SecretsDetected)
+		}
 		for _, audit := range result.SecurityAudit {
 			loc := audit.Filename
 			if audit.Line > 0 {
 				loc = fmt.Sprintf("%s:%d", loc, audit.Line)
 			}
-			if audit.CommitSHA != "" && audit.CommitSHA != "source" {
+			if !result.IsFileAnalysis && audit.CommitSHA != "" && audit.CommitSHA != "source" {
 				fmt.Printf("   • Commit [%s] - %s: %s (%s - redacted)\n", audit.CommitSHA, loc, audit.RuleID, audit.MaskedSecret)
 			} else {
 				fmt.Printf("   • %s: %s (%s - redacted)\n", loc, audit.RuleID, audit.MaskedSecret)
 			}
 		}
-		fmt.Println("   -> All detected secrets were safely redacted before passing content to Gemini.")
+		if result.IsFileAnalysis {
+			fmt.Println("   -> All detected secrets were safely redacted before passing file contents to Gemini.")
+		} else {
+			fmt.Println("   -> All detected secrets were safely redacted before passing content to Gemini.")
+		}
 	}
 
-	fmt.Println("\n================ GENERATED SUMMARY ================")
+	if result.IsFileAnalysis {
+		fmt.Println("\n================ GENERATED CODE ANALYSIS ================")
+	} else {
+		fmt.Println("\n================ GENERATED SUMMARY ================")
+	}
 	fmt.Println(result.Summary)
 	fmt.Println("===================================================")
 	if result.SavedFilePath != "" {
-		fmt.Printf("\nSummary successfully written to: %s\n", result.SavedFilePath)
+		if result.IsFileAnalysis {
+			fmt.Printf("\nAnalysis successfully written to: %s\n", result.SavedFilePath)
+		} else {
+			fmt.Printf("\nSummary successfully written to: %s\n", result.SavedFilePath)
+		}
 	}
 }

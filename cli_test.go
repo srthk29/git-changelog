@@ -2,9 +2,14 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"io"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/srthk29/git-changelog/scanner"
 )
 
 func TestResolvePreferences(t *testing.T) {
@@ -146,6 +151,106 @@ func TestPromptNonEmpty(t *testing.T) {
 		got := promptNonEmpty(reader, "Prompt: ", "Error!")
 		if got != "valid-input" {
 			t.Errorf("expected 'valid-input', got %q", got)
+		}
+	})
+}
+
+func captureStdout(fn func()) string {
+	r, w, _ := os.Pipe()
+	oldStdout := os.Stdout
+	os.Stdout = w
+
+	outChan := make(chan string)
+	go func() {
+		var buf bytes.Buffer
+		_, _ = io.Copy(&buf, r)
+		outChan <- buf.String()
+	}()
+
+	fn()
+	_ = w.Close()
+	os.Stdout = oldStdout
+	out := <-outChan
+	_ = r.Close()
+	return out
+}
+
+func TestPrintWorkflowResult(t *testing.T) {
+	t.Run("commit changelog summary format", func(t *testing.T) {
+		res := WorkflowOutput{
+			Repo:            "owner/repo",
+			Summary:         "Commit summary text",
+			SavedFilePath:   "report/2026/october/owner/repo/short.md",
+			SecretsDetected: 1,
+			SecurityAudit: []scanner.LeakAudit{
+				{
+					CommitSHA:    "1a2b3c4",
+					Filename:     "auth.go",
+					Line:         42,
+					RuleID:       "github-pat",
+					MaskedSecret: "ghp_****",
+				},
+			},
+			IsFileAnalysis: false,
+		}
+
+		out := captureStdout(func() {
+			PrintWorkflowResult(res)
+		})
+
+		if !strings.Contains(out, "SECURITY AUDIT WARNING: 1 sensitive API key(s)/secret(s) detected in source code / change log!") {
+			t.Errorf("expected changelog security warning, got:\n%s", out)
+		}
+		if !strings.Contains(out, "• Commit [1a2b3c4] - auth.go:42: github-pat (ghp_**** - redacted)") {
+			t.Errorf("expected commit-specific leak format, got:\n%s", out)
+		}
+		if !strings.Contains(out, "================ GENERATED SUMMARY ================") {
+			t.Errorf("expected summary header, got:\n%s", out)
+		}
+		if !strings.Contains(out, "Summary successfully written to: report/2026/october/owner/repo/short.md") {
+			t.Errorf("expected summary write footer, got:\n%s", out)
+		}
+	})
+
+	t.Run("file analysis format", func(t *testing.T) {
+		res := WorkflowOutput{
+			Repo:            "MyComponent",
+			Summary:         "Component code analysis text",
+			SavedFilePath:   "report/2026/october/sarthak/MyComponent/detailed.md",
+			SecretsDetected: 1,
+			SecurityAudit: []scanner.LeakAudit{
+				{
+					CommitSHA:    "source",
+					Filename:     "config.go",
+					Line:         15,
+					RuleID:       "aws-access-key",
+					MaskedSecret: "AKIA****",
+				},
+			},
+			IsFileAnalysis: true,
+		}
+
+		out := captureStdout(func() {
+			PrintWorkflowResult(res)
+		})
+
+		if !strings.Contains(out, "SECURITY AUDIT WARNING: 1 sensitive API key(s)/secret(s) detected in source files!") {
+			t.Errorf("expected source files security warning, got:\n%s", out)
+		}
+		if strings.Contains(out, "Commit [") {
+			t.Errorf("should not contain commit reference in file analysis warning, got:\n%s", out)
+		}
+		if !strings.Contains(out, "• config.go:15: aws-access-key (AKIA**** - redacted)") {
+			t.Errorf("expected direct file leak line, got:\n%s", out)
+		}
+		if !strings.Contains(out, "All detected secrets were safely redacted before passing file contents to Gemini.") {
+			t.Errorf("expected file contents redaction note, got:\n%s", out)
+		}
+		if !strings.Contains(out, "================ GENERATED CODE ANALYSIS ================") {
+			t.Errorf("expected code analysis header, got:\n%s", out)
+		}
+		if !strings.Contains(out, "Analysis successfully written to: report/2026/october/sarthak/MyComponent/detailed.md") {
+			t.Errorf("expected analysis write footer, got:\n%s", out)
 		}
 	})
 }

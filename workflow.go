@@ -295,7 +295,11 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 	}
 	files := collectedRes.Files
 	targetName := collectedRes.TargetName
-	cfg.Progress.Success(fmt.Sprintf("Collected %d file(s) for analysis (%s)", len(files), targetName))
+	var totalBytes int64
+	for _, f := range files {
+		totalBytes += f.Size
+	}
+	cfg.Progress.Success(fmt.Sprintf("Collected %d file(s) for analysis [%s] (%s)", len(files), targetName, FormatBytes(totalBytes)))
 
 	// --- STEP 2: Resolve user preferences ---
 	prefs, err := genkit.Run(ctx, "promptUserPreferences", func() (UserPreferences, error) {
@@ -357,19 +361,23 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 	sanitizedFiles := vetted.Files
 	scanResult := vetted.Scan
 	if scanResult.TotalLeaks > 0 {
-		cfg.Progress.Success(fmt.Sprintf("Security audit completed (%d secret(s) detected and redacted)", scanResult.TotalLeaks))
+		cfg.Progress.Success(fmt.Sprintf("Security audit completed (%d secret(s) detected and redacted in source files)", scanResult.TotalLeaks))
 	} else {
-		cfg.Progress.Success("Security audit completed (no secrets detected)")
+		cfg.Progress.Success("Security audit completed (no secrets detected in source files)")
 	}
 
 	// --- STEP 4: Generate LLM analysis ---
-	cfg.Progress.Start("Generating detailed code breakdown and senior resume points with Gemini...")
+	if prefs.SummaryMode == "short" {
+		cfg.Progress.Start("Generating executive code summary with Gemini...")
+	} else {
+		cfg.Progress.Start("Generating detailed code breakdown and senior resume points with Gemini...")
+	}
 	prompt := BuildFileAnalysisPrompt(targetName, prefs.SummaryMode, sanitizedFiles)
 	rawSummary, err := genkit.Run(ctx, "generateSummaryText", func() (string, error) {
 		return cfg.Generator(ctx, g, prompt)
 	})
 	if err != nil {
-		cfg.Progress.Fail(fmt.Sprintf("Summary generation failed: %v", err))
+		cfg.Progress.Fail(fmt.Sprintf("Analysis generation failed: %v", err))
 		return WorkflowOutput{}, err
 	}
 	cfg.Progress.Success("Analysis generated successfully")
@@ -390,15 +398,15 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 				}
 			}
 			if err := cfg.Writer(targetPath, []byte(rawSummary), 0644); err != nil {
-				return "", fmt.Errorf("failed to write summary file: %w", err)
+				return "", fmt.Errorf("failed to write analysis file: %w", err)
 			}
 			return targetPath, nil
 		})
 		if err != nil {
-			cfg.Progress.Fail(fmt.Sprintf("Failed to write summary: %v", err))
+			cfg.Progress.Fail(fmt.Sprintf("Failed to write analysis: %v", err))
 			return WorkflowOutput{}, err
 		}
-		cfg.Progress.Success(fmt.Sprintf("Summary saved to %s", savedPath))
+		cfg.Progress.Success(fmt.Sprintf("Analysis saved to %s", savedPath))
 	}
 
 	return WorkflowOutput{
@@ -406,10 +414,12 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 		StartDate:       input.StartDate,
 		EndDate:         input.EndDate,
 		CommitCount:     len(sanitizedFiles),
+		FileCount:       len(sanitizedFiles),
 		SummaryType:     prefs.SummaryMode,
 		Summary:         rawSummary,
 		SavedFilePath:   savedPath,
 		SecretsDetected: scanResult.TotalLeaks,
 		SecurityAudit:   scanResult.Audits,
+		IsFileAnalysis:  true,
 	}, nil
 }

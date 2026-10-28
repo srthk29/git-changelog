@@ -52,11 +52,13 @@ type WorkflowOutput struct {
 	DayWindow       string              `json:"dayWindow,omitempty"`
 	Timezone        string              `json:"timezone,omitempty"`
 	CommitCount     int                 `json:"commitCount"`
+	FileCount       int                 `json:"fileCount,omitempty"`
 	SummaryType     string              `json:"summaryType"`
 	Summary         string              `json:"summary"`
 	SavedFilePath   string              `json:"savedFilePath,omitempty"`
 	SecretsDetected int                 `json:"secretsDetected"`
 	SecurityAudit   []scanner.LeakAudit `json:"securityAudit,omitempty"`
+	IsFileAnalysis  bool                `json:"isFileAnalysis,omitempty"`
 }
 
 // UserPreferences represents user preferences for summary detail and file output.

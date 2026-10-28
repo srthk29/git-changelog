@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -183,6 +184,26 @@ func TestBuildFileAnalysisPrompt(t *testing.T) {
 	})
 }
 
+func TestFormatBytes(t *testing.T) {
+	tests := []struct {
+		bytes    int64
+		expected string
+	}{
+		{0, "0 B"},
+		{500, "500 B"},
+		{1024, "1.0 KB"},
+		{2048, "2.0 KB"},
+		{28400, "27.7 KB"},
+		{1024 * 1024, "1.0 MB"},
+	}
+
+	for _, tc := range tests {
+		if got := FormatBytes(tc.bytes); got != tc.expected {
+			t.Errorf("FormatBytes(%d) = %q, expected %q", tc.bytes, got, tc.expected)
+		}
+	}
+}
+
 func TestDefineSummarizeCommitsFlow_PathAnalysisWorkflow(t *testing.T) {
 	ctx := context.Background()
 	g := genkit.Init(ctx)
@@ -213,9 +234,17 @@ func TestDefineSummarizeCommitsFlow_PathAnalysisWorkflow(t *testing.T) {
 
 	outDir := filepath.Join(t.TempDir(), "custom_out")
 
+	var progressCalls []string
+	mockReporter := &testReporter{
+		onCall: func(method, msg string) {
+			progressCalls = append(progressCalls, fmt.Sprintf("%s: %s", method, msg))
+		},
+	}
+
 	flow := DefineSummarizeCommitsFlow(g, mockRepo,
 		WithSummaryGenerator(mockGenerator),
 		WithFileWriter(mockWriter),
+		WithProgressReporter(mockReporter),
 	)
 
 	out, err := flow.Run(ctx, RepoCommitInput{
@@ -229,8 +258,11 @@ func TestDefineSummarizeCommitsFlow_PathAnalysisWorkflow(t *testing.T) {
 		t.Fatalf("unexpected workflow error: %v", err)
 	}
 
-	if out.CommitCount != 2 {
-		t.Errorf("expected 2 files analyzed, got %d", out.CommitCount)
+	if !out.IsFileAnalysis {
+		t.Errorf("expected out.IsFileAnalysis to be true")
+	}
+	if out.CommitCount != 2 || out.FileCount != 2 {
+		t.Errorf("expected 2 files analyzed, got CommitCount=%d, FileCount=%d", out.CommitCount, out.FileCount)
 	}
 	if !strings.Contains(out.Summary, "Controller and service components implemented") {
 		t.Errorf("expected summary text in output, got: %s", out.Summary)
@@ -243,6 +275,27 @@ func TestDefineSummarizeCommitsFlow_PathAnalysisWorkflow(t *testing.T) {
 	}
 	if string(capturedWrittenData) != out.Summary {
 		t.Errorf("expected written data to match summary output")
+	}
+
+	// Verify progress reporter messages
+	joinedCalls := strings.Join(progressCalls, "\n")
+	if !strings.Contains(joinedCalls, "Collected 2 file(s) for analysis") {
+		t.Errorf("expected collection message in progress calls, got:\n%s", joinedCalls)
+	}
+	if !strings.Contains(joinedCalls, "Security audit completed (no secrets detected in source files)") {
+		t.Errorf("expected secret scan message in progress calls, got:\n%s", joinedCalls)
+	}
+	if !strings.Contains(joinedCalls, "Generating detailed code breakdown and senior resume points with Gemini...") {
+		t.Errorf("expected gemini generation message in progress calls, got:\n%s", joinedCalls)
+	}
+	if !strings.Contains(joinedCalls, "Analysis generated successfully") {
+		t.Errorf("expected analysis generated message in progress calls, got:\n%s", joinedCalls)
+	}
+	if !strings.Contains(joinedCalls, "Writing analysis to file...") {
+		t.Errorf("expected writing analysis message in progress calls, got:\n%s", joinedCalls)
+	}
+	if !strings.Contains(joinedCalls, "Analysis saved to") {
+		t.Errorf("expected analysis saved message in progress calls, got:\n%s", joinedCalls)
 	}
 }
 
