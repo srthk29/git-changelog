@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -625,3 +627,87 @@ func TestFormatCommitsDigest(t *testing.T) {
 		}
 	})
 }
+
+func TestHTTPRepository_CacheAndAudit(t *testing.T) {
+	var commitCallCount int
+	var listCallCount int
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.Path, "/commits/sha123") {
+			commitCallCount++
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{"sha":"sha123","commit":{"message":"cached commit test","author":{"name":"Tester","date":"2026-10-20T12:00:00Z"}},"files":[{"filename":"main.go","status":"modified","additions":1,"deletions":0,"patch":"+hello"}]}`))
+			return
+		}
+		if strings.Contains(r.URL.Path, "/commits") {
+			listCallCount++
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`[{"sha":"sha123","commit":{"message":"cached commit test"}}]`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+
+	cacheDir := t.TempDir()
+	store := NewFileAuditStore(cacheDir, false)
+	repo := NewHTTPRepository(
+		WithBaseURL(ts.URL),
+		WithHTTPClient(ts.Client()),
+		WithCacheStore(store),
+	)
+
+	ctx := context.Background()
+
+	// 1. First GetCommit -> HTTP miss, persists to cache
+	detail1, err := repo.GetCommit(ctx, "testowner/testrepo", "sha123")
+	if err != nil {
+		t.Fatalf("first GetCommit error: %v", err)
+	}
+	if detail1.SHA != "sha123" {
+		t.Errorf("expected sha123, got %s", detail1.SHA)
+	}
+	if commitCallCount != 1 {
+		t.Fatalf("expected 1 HTTP call, got %d", commitCallCount)
+	}
+
+	// 2. Second GetCommit -> Cache hit, HTTP NOT called
+	detail2, err := repo.GetCommit(ctx, "testowner/testrepo", "sha123")
+	if err != nil {
+		t.Fatalf("second GetCommit error: %v", err)
+	}
+	if detail2.SHA != "sha123" {
+		t.Errorf("expected sha123, got %s", detail2.SHA)
+	}
+	if commitCallCount != 1 {
+		t.Fatalf("expected commitCallCount to remain 1 on cache hit, got %d", commitCallCount)
+	}
+
+	// 3. ListCommits calls should always query live (selective caching requirement)
+	since := time.Now().Add(-24 * time.Hour)
+	until := time.Now()
+	_, err = repo.ListCommits(ctx, "testowner/testrepo", "", since, until)
+	if err != nil {
+		t.Fatalf("first ListCommits error: %v", err)
+	}
+	if listCallCount != 1 {
+		t.Errorf("expected listCallCount=1, got %d", listCallCount)
+	}
+
+	_, err = repo.ListCommits(ctx, "testowner/testrepo", "", since, until)
+	if err != nil {
+		t.Fatalf("second ListCommits error: %v", err)
+	}
+	if listCallCount != 2 {
+		t.Errorf("expected listCallCount=2 (live query without cache check), got %d", listCallCount)
+	}
+
+	// 4. Verify query audit files were saved on disk
+	queriesDir := filepath.Join(cacheDir, "testowner", "testrepo", "queries")
+	entries, err := os.ReadDir(queriesDir)
+	if err != nil || len(entries) != 2 {
+		t.Errorf("expected 2 query audit files, got %d (err: %v)", len(entries), err)
+	}
+}
+

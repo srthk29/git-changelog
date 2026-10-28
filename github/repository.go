@@ -41,6 +41,7 @@ type HTTPRepository struct {
 	userAgent   string
 	token       string
 	workerCount int
+	cache       *FileAuditStore
 }
 
 // Compile-time check to verify HTTPRepository implements Repository.
@@ -60,6 +61,16 @@ func NewHTTPRepository(opts ...Option) *HTTPRepository {
 	return repo
 }
 
+// SetCacheStore configures the FileAuditStore on the repository.
+func (r *HTTPRepository) SetCacheStore(cache *FileAuditStore) {
+	r.cache = cache
+}
+
+// CacheStore returns the repository's configured FileAuditStore.
+func (r *HTTPRepository) CacheStore() *FileAuditStore {
+	return r.cache
+}
+
 // ListCommits fetches all commits within the given time range, handling Link header pagination.
 // If branch is specified, commits are listed starting from that branch or ref; otherwise the default branch is used.
 func (r *HTTPRepository) ListCommits(ctx context.Context, repo string, branch string, since, until time.Time) ([]CommitItem, error) {
@@ -75,7 +86,35 @@ func (r *HTTPRepository) ListCommits(ctx context.Context, repo string, branch st
 	var commits []CommitItem
 
 	for nextURL != "" {
+		start := time.Now()
 		body, headers, err := r.get(ctx, nextURL)
+		duration := time.Since(start)
+
+		if r.cache != nil {
+			statusCode := http.StatusOK
+			if err != nil {
+				statusCode = http.StatusInternalServerError
+			}
+			reqHeaders := map[string]string{
+				"Accept":               "application/vnd.github+json",
+				"X-GitHub-Api-Version": r.apiVersion,
+			}
+			if r.token != "" {
+				reqHeaders["Authorization"] = "Bearer " + r.token
+			}
+			_ = r.cache.SaveQuery(
+				"http",
+				repo,
+				fmt.Sprintf("/repos/%s/commits", repo),
+				nextURL,
+				reqHeaders,
+				statusCode,
+				SanitizeHTTPHeaders(headers),
+				body,
+				duration,
+			)
+		}
+
 		if err != nil {
 			return nil, err
 		}
@@ -107,51 +146,63 @@ func (r *HTTPRepository) ListCommits(ctx context.Context, repo string, branch st
 
 // GetCommit retrieves full details and file diffs for a given commit SHA.
 func (r *HTTPRepository) GetCommit(ctx context.Context, repo string, sha string) (*CommitDetail, error) {
-	detailURL := fmt.Sprintf("%s/repos/%s/commits/%s", strings.TrimRight(r.baseURL, "/"), repo, sha)
-	body, _, err := r.get(ctx, detailURL)
+	cleanSHA := strings.TrimSpace(sha)
+	if cleanSHA == "" {
+		return nil, fmt.Errorf("commit SHA cannot be empty")
+	}
+
+	// Requirement 2: Only /commits/{sha} is checked for cache hits
+	if r.cache != nil {
+		cachedBody, hit, err := r.cache.GetCommitDetail(repo, cleanSHA)
+		if hit && err == nil {
+			var raw rawCommitDetail
+			if err := json.Unmarshal(cachedBody, &raw); err == nil {
+				return buildCommitDetail(raw), nil
+			}
+		}
+	}
+
+	detailURL := fmt.Sprintf("%s/repos/%s/commits/%s", strings.TrimRight(r.baseURL, "/"), repo, cleanSHA)
+	start := time.Now()
+	body, headers, err := r.get(ctx, detailURL)
+	duration := time.Since(start)
+
+	if r.cache != nil {
+		statusCode := http.StatusOK
+		if err != nil {
+			statusCode = http.StatusInternalServerError
+		}
+		reqHeaders := map[string]string{
+			"Accept":               "application/vnd.github+json",
+			"X-GitHub-Api-Version": r.apiVersion,
+		}
+		if r.token != "" {
+			reqHeaders["Authorization"] = "Bearer " + r.token
+		}
+		_ = r.cache.SaveCommitDetail(
+			"http",
+			repo,
+			cleanSHA,
+			fmt.Sprintf("/repos/%s/commits/%s", repo, cleanSHA),
+			detailURL,
+			reqHeaders,
+			statusCode,
+			SanitizeHTTPHeaders(headers),
+			body,
+			duration,
+		)
+	}
+
 	if err != nil {
 		return nil, err
 	}
 
 	var raw rawCommitDetail
 	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, fmt.Errorf("failed to parse commit detail for %s: %w", sha, err)
+		return nil, fmt.Errorf("failed to parse commit detail for %s: %w", cleanSHA, err)
 	}
 
-	detail := &CommitDetail{
-		SHA:     raw.SHA,
-		Message: raw.Commit.Message,
-	}
-	if raw.Commit.Author != nil {
-		detail.Author = CommitAuthor{
-			Name: raw.Commit.Author.Name,
-			Date: raw.Commit.Author.Date,
-		}
-	}
-
-	for _, f := range raw.Files {
-		var patch string
-		if IsLockfile(f.Filename) {
-			patch = "[lockfile changes collapsed - dependency checksums updated]"
-		} else if f.Patch == "" {
-			patch = "[no patch available - binary or unmodified]"
-		} else if len(f.Patch) > 2000 {
-			// Truncate overly large patches to preserve LLM token window
-			patch = truncatePatch(f.Patch, 2000)
-		} else {
-			patch = f.Patch
-		}
-
-		detail.Files = append(detail.Files, FileChange{
-			Filename:  f.Filename,
-			Status:    f.Status,
-			Additions: f.Additions,
-			Deletions: f.Deletions,
-			Patch:     patch,
-		})
-	}
-
-	return detail, nil
+	return buildCommitDetail(raw), nil
 }
 
 // GetCommitsWithChanges queries all commits for a given date and branch, and fetches individual file changes.

@@ -12,32 +12,82 @@ import (
 )
 
 // GHCLIRepository interacts with GitHub repositories using the GitHub CLI (gh).
+// GHCLIRepository interacts with GitHub repositories using the GitHub CLI (gh).
 // It implements the Repository interface using authenticated 'gh api' calls.
 type GHCLIRepository struct {
 	runner      CommandRunner
 	workerCount int
+	cache       *FileAuditStore
 }
 
 // Compile-time check to verify GHCLIRepository implements Repository.
 var _ Repository = (*GHCLIRepository)(nil)
 
-// NewGHCLIRepository initializes and returns a GHCLIRepository with DefaultCommandRunner.
-func NewGHCLIRepository() *GHCLIRepository {
-	return &GHCLIRepository{
-		runner:      DefaultCommandRunner,
-		workerCount: defaultWorkerCount,
+// GHOption configures a GHCLIRepository.
+type GHOption func(*GHCLIRepository)
+
+// WithGHRunner configures a custom CommandRunner for GHCLIRepository.
+func WithGHRunner(runner CommandRunner) GHOption {
+	return func(r *GHCLIRepository) {
+		if runner != nil {
+			r.runner = runner
+		}
 	}
 }
 
+// WithGHCacheStore configures the audit and cache store for GHCLIRepository.
+func WithGHCacheStore(cache *FileAuditStore) GHOption {
+	return func(r *GHCLIRepository) {
+		r.cache = cache
+	}
+}
+
+// WithGHWorkerCount configures the concurrency worker limit for GHCLIRepository.
+func WithGHWorkerCount(workers int) GHOption {
+	return func(r *GHCLIRepository) {
+		if workers > 0 {
+			r.workerCount = workers
+		}
+	}
+}
+
+// NewGHCLIRepository initializes and returns a GHCLIRepository with DefaultCommandRunner.
+func NewGHCLIRepository(opts ...GHOption) *GHCLIRepository {
+	repo := &GHCLIRepository{
+		runner:      DefaultCommandRunner,
+		workerCount: defaultWorkerCount,
+		cache:       NewFileAuditStore(DefaultCacheDir, false),
+	}
+	for _, opt := range opts {
+		opt(repo)
+	}
+	return repo
+}
+
 // NewGHCLIRepositoryWithRunner initializes a GHCLIRepository with a custom CommandRunner.
-func NewGHCLIRepositoryWithRunner(runner CommandRunner) *GHCLIRepository {
+func NewGHCLIRepositoryWithRunner(runner CommandRunner, opts ...GHOption) *GHCLIRepository {
 	if runner == nil {
 		runner = DefaultCommandRunner
 	}
-	return &GHCLIRepository{
+	repo := &GHCLIRepository{
 		runner:      runner,
 		workerCount: defaultWorkerCount,
+		cache:       NewFileAuditStore(DefaultCacheDir, false),
 	}
+	for _, opt := range opts {
+		opt(repo)
+	}
+	return repo
+}
+
+// SetCacheStore configures the FileAuditStore on an existing GHCLIRepository.
+func (r *GHCLIRepository) SetCacheStore(cache *FileAuditStore) {
+	r.cache = cache
+}
+
+// CacheStore returns the repository's configured FileAuditStore.
+func (r *GHCLIRepository) CacheStore() *FileAuditStore {
+	return r.cache
 }
 
 // SetWorkerCount configures the concurrency limit for parallel commit fetching.
@@ -73,7 +123,28 @@ func (r *GHCLIRepository) ListCommits(ctx context.Context, repo string, branch s
 
 	endpoint := fmt.Sprintf("repos/%s/commits?%s", cleanRepo, params.Encode())
 
+	start := time.Now()
 	out, err := r.runner(ctx, "", "gh", "api", "--paginate", endpoint)
+	duration := time.Since(start)
+
+	if r.cache != nil {
+		statusCode := 200
+		if err != nil {
+			statusCode = 500
+		}
+		_ = r.cache.SaveQuery(
+			"gh",
+			cleanRepo,
+			endpoint,
+			"gh api --paginate "+endpoint,
+			nil,
+			statusCode,
+			nil,
+			out,
+			duration,
+		)
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("gh api list commits failed: %w", err)
 	}
@@ -125,9 +196,42 @@ func (r *GHCLIRepository) GetCommit(ctx context.Context, repo string, sha string
 		return nil, fmt.Errorf("commit SHA cannot be empty")
 	}
 
+	// Requirement 2: Only /commits/{sha} is checked for cache hits
+	if r.cache != nil {
+		cachedBody, hit, err := r.cache.GetCommitDetail(cleanRepo, cleanSHA)
+		if hit && err == nil {
+			var raw rawCommitDetail
+			if err := json.Unmarshal(cachedBody, &raw); err == nil {
+				return buildCommitDetail(raw), nil
+			}
+		}
+	}
+
 	endpoint := fmt.Sprintf("repos/%s/commits/%s", cleanRepo, cleanSHA)
 
+	start := time.Now()
 	out, err := r.runner(ctx, "", "gh", "api", endpoint)
+	duration := time.Since(start)
+
+	if r.cache != nil {
+		statusCode := 200
+		if err != nil {
+			statusCode = 500
+		}
+		_ = r.cache.SaveCommitDetail(
+			"gh",
+			cleanRepo,
+			cleanSHA,
+			endpoint,
+			"gh api "+endpoint,
+			nil,
+			statusCode,
+			nil,
+			out,
+			duration,
+		)
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("gh api get commit %s failed: %w", cleanSHA, err)
 	}
@@ -137,39 +241,7 @@ func (r *GHCLIRepository) GetCommit(ctx context.Context, repo string, sha string
 		return nil, fmt.Errorf("failed to parse gh api commit detail for %s: %w", cleanSHA, err)
 	}
 
-	detail := &CommitDetail{
-		SHA:     raw.SHA,
-		Message: raw.Commit.Message,
-	}
-	if raw.Commit.Author != nil {
-		detail.Author = CommitAuthor{
-			Name: raw.Commit.Author.Name,
-			Date: raw.Commit.Author.Date,
-		}
-	}
-
-	for _, f := range raw.Files {
-		var patch string
-		if IsLockfile(f.Filename) {
-			patch = "[lockfile changes collapsed - dependency checksums updated]"
-		} else if f.Patch == "" {
-			patch = "[no patch available - binary or unmodified]"
-		} else if len(f.Patch) > 2000 {
-			patch = truncatePatch(f.Patch, 2000)
-		} else {
-			patch = f.Patch
-		}
-
-		detail.Files = append(detail.Files, FileChange{
-			Filename:  f.Filename,
-			Status:    f.Status,
-			Additions: f.Additions,
-			Deletions: f.Deletions,
-			Patch:     patch,
-		})
-	}
-
-	return detail, nil
+	return buildCommitDetail(raw), nil
 }
 
 // GetCommitsWithChanges queries all commits for a given date and branch using gh api.

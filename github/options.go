@@ -68,6 +68,31 @@ func WithWorkerCount(workers int) Option {
 	}
 }
 
+// WithCacheStore configures a FileAuditStore for caching and auditing API calls.
+func WithCacheStore(cache *FileAuditStore) Option {
+	return func(r *HTTPRepository) {
+		r.cache = cache
+	}
+}
+
+// WithCacheDir configures a FileAuditStore with the specified cache directory.
+func WithCacheDir(cacheDir string) Option {
+	return func(r *HTTPRepository) {
+		r.cache = NewFileAuditStore(cacheDir, false)
+	}
+}
+
+// WithNoCache configures whether the repository bypasses cache reading.
+func WithNoCache(noCache bool) Option {
+	return func(r *HTTPRepository) {
+		if r.cache != nil {
+			r.cache.noCache = noCache
+		} else {
+			r.cache = NewFileAuditStore(DefaultCacheDir, noCache)
+		}
+	}
+}
+
 func defaultRepository() *HTTPRepository {
 	ua := os.Getenv("GITHUB_USER_AGENT")
 	if ua == "" {
@@ -81,5 +106,6 @@ func defaultRepository() *HTTPRepository {
 		userAgent:   ua,
 		token:       os.Getenv("GITHUB_TOKEN"),
 		workerCount: defaultWorkerCount,
+		cache:       NewFileAuditStore(DefaultCacheDir, false),
 	}
 }
