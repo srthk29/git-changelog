@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/srthk29/git-changelog/github"
 )
@@ -39,27 +42,110 @@ func FormatDateDesc(startDate, endDate string) string {
 
 // FormatDateTag returns a slug suitable for filenames representing the date or date range.
 func FormatDateTag(startDate, endDate string) string {
-	if startDate == endDate {
+	if startDate == endDate || endDate == "" {
 		return startDate
 	}
-	return fmt.Sprintf("%s_to_%s", startDate, endDate)
+	return fmt.Sprintf("%s_%s", startDate, endDate)
 }
 
-// GenerateSummaryFilename produces the standard summary markdown filename based on repo, branch, and dates.
-// For local repository filepaths, it uses the directory basename as the prefix.
-func GenerateSummaryFilename(repo, branch, startDate, endDate string) string {
-	safeRepo := repo
-	if filepath.IsAbs(repo) {
-		safeRepo = filepath.Base(repo)
+// GenerateSummaryFilename produces the standard summary markdown filename based on summaryMode, branch, and dates:
+// {summary_type}_{branch}_{start_date}_{end_date}.md (or {summary_type}_{branch}_{start_date}.md if single date).
+// If branch is empty:
+// {summary_type}_{start_date}_{end_date}.md (or {summary_type}_{start_date}.md if single date).
+func GenerateSummaryFilename(summaryMode, branch, startDate, endDate string) string {
+	mode := strings.ToLower(strings.TrimSpace(summaryMode))
+	if mode == "2" || strings.EqualFold(mode, "detailed") {
+		mode = "detailed"
 	} else {
-		safeRepo = strings.ReplaceAll(safeRepo, "/", "_")
+		mode = "short"
 	}
-	dateTag := FormatDateTag(startDate, endDate)
+
+	dateSlug := FormatDateTag(startDate, endDate)
 	if branch != "" {
-		safeBranch := strings.ReplaceAll(branch, "/", "_")
-		return fmt.Sprintf("summary_%s_%s_%s.md", safeRepo, safeBranch, dateTag)
+		safeBranch := strings.ReplaceAll(strings.TrimSpace(branch), "/", "_")
+		return fmt.Sprintf("%s_%s_%s.md", mode, safeBranch, dateSlug)
 	}
-	return fmt.Sprintf("summary_%s_%s.md", safeRepo, dateTag)
+	return fmt.Sprintf("%s_%s.md", mode, dateSlug)
+}
+
+// DefaultSummaryOutputDir returns the default output directory structure:
+// report/{year}/{month}/{user}/{repo}
+// where year and month are derived from generation time (with full lowercase month name).
+func DefaultSummaryOutputDir(repo string, genTime ...time.Time) string {
+	t := time.Now()
+	if len(genTime) > 0 && !genTime[0].IsZero() {
+		t = genTime[0]
+	}
+	year := fmt.Sprintf("%04d", t.Year())
+	month := strings.ToLower(t.Month().String())
+	user, repoName := ExtractUserAndRepo(repo)
+	return filepath.Join("report", year, month, user, repoName)
+}
+
+// ExtractUserAndRepo parses user/owner and repository name from a repo string.
+// For remote repos (e.g. "owner/repo"), it returns ("owner", "repo").
+// For local repository directory paths, it attempts to extract the owner from git remote origin;
+// if unavailable, it uses the current user (e.g. os.Getenv("USER")) and the directory basename.
+func ExtractUserAndRepo(repo string) (string, string) {
+	trimmed := strings.TrimSpace(repo)
+	if filepath.IsAbs(trimmed) || strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, ".") || strings.HasPrefix(trimmed, "~") {
+		repoName := filepath.Base(trimmed)
+		if repoName == "" || repoName == "." || repoName == "/" {
+			repoName = "local"
+		}
+		if owner := getGitRemoteOwner(trimmed); owner != "" {
+			return owner, repoName
+		}
+		if u := os.Getenv("USER"); strings.TrimSpace(u) != "" {
+			return strings.TrimSpace(u), repoName
+		}
+		return "local", repoName
+	}
+
+	clean := strings.Trim(trimmed, "/")
+	parts := strings.Split(clean, "/")
+	if len(parts) == 2 && !strings.ContainsAny(parts[0], `\`) && !strings.ContainsAny(parts[1], `\`) {
+		return parts[0], parts[1]
+	}
+
+	repoName := filepath.Base(trimmed)
+	if repoName == "" || repoName == "." || repoName == "/" {
+		repoName = "local"
+	}
+	if owner := getGitRemoteOwner(trimmed); owner != "" {
+		return owner, repoName
+	}
+	if u := os.Getenv("USER"); strings.TrimSpace(u) != "" {
+		return strings.TrimSpace(u), repoName
+	}
+	return "local", repoName
+}
+
+func getGitRemoteOwner(dir string) string {
+	if dir == "" {
+		dir = "."
+	}
+	cmd := exec.Command("git", "-C", dir, "config", "--get", "remote.origin.url")
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	rawURL := strings.TrimSpace(string(out))
+	if rawURL == "" {
+		return ""
+	}
+	rawURL = strings.TrimSuffix(rawURL, ".git")
+	if strings.Contains(rawURL, "github.com") {
+		idx := strings.Index(rawURL, "github.com")
+		after := rawURL[idx+len("github.com"):]
+		after = strings.TrimPrefix(after, ":")
+		after = strings.TrimPrefix(after, "/")
+		parts := strings.Split(after, "/")
+		if len(parts) >= 2 && parts[0] != "" {
+			return parts[0]
+		}
+	}
+	return ""
 }
 
 // BuildSummaryPrompt constructs the LLM prompt for generating repository activity summaries.

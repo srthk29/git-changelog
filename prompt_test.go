@@ -1,8 +1,10 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/srthk29/git-changelog/github"
 )
@@ -107,17 +109,17 @@ func TestWorkflowHelpers(t *testing.T) {
 		if got := FormatDateTag("2026-10-12", "2026-10-12"); got != "2026-10-12" {
 			t.Errorf("expected '2026-10-12', got %q", got)
 		}
-		if got := FormatDateTag("2026-10-12", "2026-10-15"); got != "2026-10-12_to_2026-10-15" {
-			t.Errorf("expected '2026-10-12_to_2026-10-15', got %q", got)
+		if got := FormatDateTag("2026-10-12", "2026-10-15"); got != "2026-10-12_2026-10-15" {
+			t.Errorf("expected '2026-10-12_2026-10-15', got %q", got)
 		}
 	})
 
 	t.Run("GenerateSummaryFilename", func(t *testing.T) {
-		if got := GenerateSummaryFilename("golang/go", "", "2026-10-12", "2026-10-12"); got != "summary_golang_go_2026-10-12.md" {
-			t.Errorf("expected 'summary_golang_go_2026-10-12.md', got %q", got)
+		if got := GenerateSummaryFilename("short", "", "2026-10-12", "2026-10-12"); got != "short_2026-10-12.md" {
+			t.Errorf("expected 'short_2026-10-12.md', got %q", got)
 		}
-		if got := GenerateSummaryFilename("golang/go", "feature/fast-gc", "2026-10-12", "2026-10-15"); got != "summary_golang_go_feature_fast-gc_2026-10-12_to_2026-10-15.md" {
-			t.Errorf("expected 'summary_golang_go_feature_fast-gc_2026-10-12_to_2026-10-15.md', got %q", got)
+		if got := GenerateSummaryFilename("detailed", "feature/fast-gc", "2026-10-12", "2026-10-15"); got != "detailed_feature_fast-gc_2026-10-12_2026-10-15.md" {
+			t.Errorf("expected 'detailed_feature_fast-gc_2026-10-12_2026-10-15.md', got %q", got)
 		}
 	})
 
@@ -178,11 +180,25 @@ func TestWorkflowHelpers_LocalPaths(t *testing.T) {
 		}
 	})
 
-	t.Run("GenerateSummaryFilename with absolute path", func(t *testing.T) {
-		got := GenerateSummaryFilename("/Users/sarthak/code/golang/MyProject", "dev", "2026-10-15", "2026-10-15")
-		expected := "summary_MyProject_dev_2026-10-15.md"
-		if got != expected {
-			t.Errorf("expected %q, got %q", expected, got)
+	t.Run("DefaultSummaryOutputDir and ExtractUserAndRepo", func(t *testing.T) {
+		fixedTime := time.Date(2026, time.October, 28, 14, 0, 0, 0, time.UTC)
+		dir := DefaultSummaryOutputDir("srthk29/RSSGenkitWorkflow", fixedTime)
+		expected := filepath.Join("report", "2026", "october", "srthk29", "RSSGenkitWorkflow")
+		if dir != expected {
+			t.Errorf("expected %q, got %q", expected, dir)
+		}
+
+		user, repo := ExtractUserAndRepo("srthk29/RSSGenkitWorkflow")
+		if user != "srthk29" || repo != "RSSGenkitWorkflow" {
+			t.Errorf("expected user srthk29, repo RSSGenkitWorkflow, got %s, %s", user, repo)
+		}
+
+		userLocal, repoLocal := ExtractUserAndRepo("/Users/sarthak/code/golang/MyProject")
+		if repoLocal != "MyProject" {
+			t.Errorf("expected repo MyProject, got %s", repoLocal)
+		}
+		if userLocal == "" {
+			t.Errorf("expected non-empty userLocal")
 		}
 	})
 }
