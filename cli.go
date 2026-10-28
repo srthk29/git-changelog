@@ -54,13 +54,17 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 		}
 		filename := input.Filename
 		if input.WriteToFile && filename == "" {
-			filename = GenerateSummaryFilename(input.Repo, input.Branch, input.StartDate, input.EndDate)
+			filename = GenerateSummaryFilename(mode, input.Branch, input.StartDate, input.EndDate)
+		}
+		outputDir := input.OutputDir
+		if input.WriteToFile && outputDir == "" {
+			outputDir = DefaultSummaryOutputDir(input.Repo)
 		}
 		return UserPreferences{
 			SummaryMode: mode,
 			WriteToFile: input.WriteToFile,
 			Filename:    filename,
-			OutputDir:   input.OutputDir,
+			OutputDir:   outputDir,
 		}, nil
 	}
 
@@ -76,6 +80,8 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 	}
 	if input.OutputDir != "" {
 		prefs.OutputDir = input.OutputDir
+	} else if prefs.WriteToFile && prefs.OutputDir == "" {
+		prefs.OutputDir = DefaultSummaryOutputDir(input.Repo)
 	}
 	return prefs, nil
 }
@@ -101,12 +107,18 @@ func DefaultCLISummaryPrompter(repo, branch, startDate, endDate string, commitCo
 	fileChoice = strings.TrimSpace(strings.ToLower(fileChoice))
 
 	writeToFile := fileChoice == "y" || fileChoice == "yes"
-	filename := GenerateSummaryFilename(repo, branch, startDate, endDate)
+	var filename string
+	var outputDir string
+	if writeToFile {
+		filename = GenerateSummaryFilename(mode, branch, startDate, endDate)
+		outputDir = DefaultSummaryOutputDir(repo)
+	}
 
 	return UserPreferences{
 		SummaryMode: mode,
 		WriteToFile: writeToFile,
 		Filename:    filename,
+		OutputDir:   outputDir,
 	}, nil
 }
 
@@ -123,18 +135,30 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	modeFlag := flag.String("mode", "", "Summary mode: 'short' or 'detailed'")
 	writeFlag := flag.Bool("write", false, "Whether to write summary to a markdown file")
 	fileFlag := flag.String("file", "", "Optional filename when saving summary to file")
-	outDirFlag := flag.String("out-dir", "", "Directory to save the summary file (defaults to current directory)")
-	outputDirFlag := flag.String("output-dir", "", "Alias for -out-dir")
+	outDirFlag := flag.String("out-dir", "", "Directory to save the summary file (defaults to report/{year}/{month}/{user}/{repo})")
 	cacheDirFlag := flag.String("cache-dir", "", "Directory to cache and audit GitHub API requests (defaults to .cache/github)")
 	noCacheFlag := flag.Bool("no-cache", false, "Bypass reading from cache (always fetch fresh live responses while saving audits)")
 	failOnSecretsFlag := flag.Bool("fail-on-secrets", false, "Abort workflow if sensitive API keys/secrets are detected")
 	flag.Parse()
 
 	outDir := strings.TrimSpace(*outDirFlag)
-	if outDir == "" {
-		outDir = strings.TrimSpace(*outputDirFlag)
+	if outDir != "" {
+		if expanded, err := ExpandPath(outDir); err == nil {
+			outDir = expanded
+		}
+	}
+	fileVal := strings.TrimSpace(*fileFlag)
+	if fileVal != "" {
+		if expanded, err := ExpandPath(fileVal); err == nil {
+			fileVal = expanded
+		}
 	}
 	cacheDir := strings.TrimSpace(*cacheDirFlag)
+	if cacheDir != "" {
+		if expanded, err := ExpandPath(cacheDir); err == nil {
+			cacheDir = expanded
+		}
+	}
 	noCache := *noCacheFlag
 
 	// If compulsory flags are provided, run directly without interactive prompts
@@ -157,7 +181,7 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 			Timezone:      strings.TrimSpace(*tzFlag),
 			SummaryMode:   strings.TrimSpace(*modeFlag),
 			WriteToFile:   *writeFlag,
-			Filename:      strings.TrimSpace(*fileFlag),
+			Filename:      fileVal,
 			OutputDir:     outDir,
 			CacheDir:      cacheDir,
 			NoCache:       noCache,

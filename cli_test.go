@@ -28,9 +28,13 @@ func TestResolvePreferences(t *testing.T) {
 		if !prefs.WriteToFile {
 			t.Errorf("expected writeToFile true")
 		}
-		expectedFilename := "summary_owner_repo_2026-10-12.md"
+		expectedFilename := "detailed_2026-10-12.md"
 		if prefs.Filename != expectedFilename {
 			t.Errorf("expected filename %q, got %q", expectedFilename, prefs.Filename)
+		}
+		expectedOutputDir := DefaultSummaryOutputDir("owner/repo")
+		if prefs.OutputDir != expectedOutputDir {
+			t.Errorf("expected outputDir %q, got %q", expectedOutputDir, prefs.OutputDir)
 		}
 	})
 

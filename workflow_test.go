@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -367,12 +368,12 @@ func TestDefineSummarizeCommitsFlow_WithCommits_Programmatic(t *testing.T) {
 	if !strings.Contains(output.Summary, expectedLink) {
 		t.Errorf("expected output.Summary to contain %q, got: %s", expectedLink, output.Summary)
 	}
-	expectedFilename := "summary_owner_repo_main_2026-10-15.md"
-	if output.SavedFilePath != expectedFilename {
-		t.Errorf("expected SavedFilePath %q, got %q", expectedFilename, output.SavedFilePath)
+	expectedPath := filepath.Join(DefaultSummaryOutputDir("owner/repo"), "detailed_main_2026-10-15.md")
+	if output.SavedFilePath != expectedPath {
+		t.Errorf("expected SavedFilePath %q, got %q", expectedPath, output.SavedFilePath)
 	}
-	if capturedWrittenFile != expectedFilename {
-		t.Errorf("expected written file %q, got %q", expectedFilename, capturedWrittenFile)
+	if capturedWrittenFile != expectedPath {
+		t.Errorf("expected written file %q, got %q", expectedPath, capturedWrittenFile)
 	}
 	if string(capturedWrittenData) != output.Summary {
 		t.Errorf("expected written data to match output.Summary")
@@ -563,12 +564,12 @@ func TestDefineSummarizeCommitsFlow_LocalMode(t *testing.T) {
 	}
 
 	// Verify filename uses directory basename
-	expectedFilename := "summary_my_awesome_project_feature_local-fetch_2026-10-15.md"
-	if output.SavedFilePath != expectedFilename {
-		t.Errorf("expected SavedFilePath %q, got %q", expectedFilename, output.SavedFilePath)
+	expectedPath := filepath.Join(DefaultSummaryOutputDir(validGitDir), "detailed_feature_local-fetch_2026-10-15.md")
+	if output.SavedFilePath != expectedPath {
+		t.Errorf("expected SavedFilePath %q, got %q", expectedPath, output.SavedFilePath)
 	}
-	if writtenFile != expectedFilename {
-		t.Errorf("expected written filename %q, got %q", expectedFilename, writtenFile)
+	if writtenFile != expectedPath {
+		t.Errorf("expected written filename %q, got %q", expectedPath, writtenFile)
 	}
 	if string(writtenData) != output.Summary {
 		t.Errorf("expected written data to match output.Summary")
@@ -822,19 +823,22 @@ func TestDefineSummarizeCommitsFlow_OutputDirAndProgress(t *testing.T) {
 		WithProgressReporter(mockReporter),
 	)
 
+	tempDir := t.TempDir()
+	nestedOutDir := filepath.Join(tempDir, "reports", "nested")
+
 	out, err := flow.Run(ctx, RepoCommitInput{
 		Repo:        "owner/repo",
 		StartDate:   "2026-10-15",
 		EndDate:     "2026-10-15",
 		SummaryMode: "short",
 		WriteToFile: true,
-		OutputDir:   "reports/nested",
+		OutputDir:   nestedOutDir,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	expectedPath := "reports/nested/summary_owner_repo_2026-10-15.md"
+	expectedPath := filepath.Join(nestedOutDir, "short_2026-10-15.md")
 	if out.SavedFilePath != expectedPath {
 		t.Errorf("expected SavedFilePath %q, got %q", expectedPath, out.SavedFilePath)
 	}
