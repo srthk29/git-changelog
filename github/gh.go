@@ -14,7 +14,8 @@ import (
 // GHCLIRepository interacts with GitHub repositories using the GitHub CLI (gh).
 // It implements the Repository interface using authenticated 'gh api' calls.
 type GHCLIRepository struct {
-	runner CommandRunner
+	runner      CommandRunner
+	workerCount int
 }
 
 // Compile-time check to verify GHCLIRepository implements Repository.
@@ -23,7 +24,8 @@ var _ Repository = (*GHCLIRepository)(nil)
 // NewGHCLIRepository initializes and returns a GHCLIRepository with DefaultCommandRunner.
 func NewGHCLIRepository() *GHCLIRepository {
 	return &GHCLIRepository{
-		runner: DefaultCommandRunner,
+		runner:      DefaultCommandRunner,
+		workerCount: defaultWorkerCount,
 	}
 }
 
@@ -33,7 +35,15 @@ func NewGHCLIRepositoryWithRunner(runner CommandRunner) *GHCLIRepository {
 		runner = DefaultCommandRunner
 	}
 	return &GHCLIRepository{
-		runner: runner,
+		runner:      runner,
+		workerCount: defaultWorkerCount,
+	}
+}
+
+// SetWorkerCount configures the concurrency limit for parallel commit fetching.
+func (r *GHCLIRepository) SetWorkerCount(workers int) {
+	if workers > 0 {
+		r.workerCount = workers
 	}
 }
 
@@ -169,7 +179,8 @@ func (r *GHCLIRepository) GetCommitsWithChanges(ctx context.Context, repo string
 	return r.GetCommitsWithChangesInRange(ctx, repo, branch, since, until)
 }
 
-// GetCommitsWithChangesInRange queries all commits for a time window and branch using gh api.
+// GetCommitsWithChangesInRange queries all commits for a time window and branch using gh api,
+// fetching individual commit changes concurrently using a worker pool.
 func (r *GHCLIRepository) GetCommitsWithChangesInRange(ctx context.Context, repo string, branch string, since, until time.Time) ([]CommitDetail, error) {
 	items, err := r.ListCommits(ctx, repo, branch, since, until)
 	if err != nil {
@@ -180,16 +191,16 @@ func (r *GHCLIRepository) GetCommitsWithChangesInRange(ctx context.Context, repo
 		return nil, nil
 	}
 
-	var details []CommitDetail
-	for _, item := range items {
-		detail, err := r.GetCommit(ctx, repo, item.SHA)
-		if err != nil {
-			return nil, fmt.Errorf("failed to retrieve changes for commit %s: %w", item.SHA, err)
-		}
-		if detail != nil {
-			details = append(details, *detail)
-		}
+	workers := r.workerCount
+	if workers <= 0 {
+		workers = defaultWorkerCount
 	}
 
-	return details, nil
+	return fetchCommitsConcurrently(ctx, items, workers, func(ctx context.Context, sha string) (*CommitDetail, error) {
+		detail, err := r.GetCommit(ctx, repo, sha)
+		if err != nil {
+			return nil, fmt.Errorf("failed to retrieve changes for commit %s: %w", sha, err)
+		}
+		return detail, nil
+	})
 }

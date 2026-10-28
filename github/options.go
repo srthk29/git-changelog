@@ -59,6 +59,15 @@ func WithHTTPClient(client HTTPClient) Option {
 	}
 }
 
+// WithWorkerCount configures the concurrency limit for fetching commit details in parallel.
+func WithWorkerCount(workers int) Option {
+	return func(r *HTTPRepository) {
+		if workers > 0 {
+			r.workerCount = workers
+		}
+	}
+}
+
 func defaultRepository() *HTTPRepository {
 	ua := os.Getenv("GITHUB_USER_AGENT")
 	if ua == "" {
@@ -66,10 +75,11 @@ func defaultRepository() *HTTPRepository {
 	}
 
 	return &HTTPRepository{
-		client:     &http.Client{Timeout: 30 * time.Second},
-		baseURL:    DefaultBaseURL,
-		apiVersion: DefaultAPIVersion,
-		userAgent:  ua,
-		token:      os.Getenv("GITHUB_TOKEN"),
+		client:      &http.Client{Timeout: 30 * time.Second},
+		baseURL:     DefaultBaseURL,
+		apiVersion:  DefaultAPIVersion,
+		userAgent:   ua,
+		token:       os.Getenv("GITHUB_TOKEN"),
+		workerCount: defaultWorkerCount,
 	}
 }

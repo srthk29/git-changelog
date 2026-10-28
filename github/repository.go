@@ -35,11 +35,12 @@ type Repository interface {
 
 // HTTPRepository is the default implementation of Repository using the official GitHub REST API.
 type HTTPRepository struct {
-	client     HTTPClient
-	baseURL    string
-	apiVersion string
-	userAgent  string
-	token      string
+	client      HTTPClient
+	baseURL     string
+	apiVersion  string
+	userAgent   string
+	token       string
+	workerCount int
 }
 
 // Compile-time check to verify HTTPRepository implements Repository.
@@ -161,7 +162,8 @@ func (r *HTTPRepository) GetCommitsWithChanges(ctx context.Context, repo string,
 	return r.GetCommitsWithChangesInRange(ctx, repo, branch, since, until)
 }
 
-// GetCommitsWithChangesInRange queries all commits for a given time window (since to until) and branch, and fetches individual file changes.
+// GetCommitsWithChangesInRange queries all commits for a given time window (since to until) and branch,
+// fetching individual file changes concurrently using a worker pool.
 func (r *HTTPRepository) GetCommitsWithChangesInRange(ctx context.Context, repo string, branch string, since, until time.Time) ([]CommitDetail, error) {
 	commits, err := r.ListCommits(ctx, repo, branch, since, until)
 	if err != nil {
@@ -172,16 +174,14 @@ func (r *HTTPRepository) GetCommitsWithChangesInRange(ctx context.Context, repo 
 		return nil, nil
 	}
 
-	details := make([]CommitDetail, 0, len(commits))
-	for _, c := range commits {
-		detail, err := r.GetCommit(ctx, repo, c.SHA)
-		if err != nil {
-			return nil, err
-		}
-		details = append(details, *detail)
+	workers := r.workerCount
+	if workers <= 0 {
+		workers = defaultWorkerCount
 	}
 
-	return details, nil
+	return fetchCommitsConcurrently(ctx, commits, workers, func(ctx context.Context, sha string) (*CommitDetail, error) {
+		return r.GetCommit(ctx, repo, sha)
+	})
 }
 
 // FetchCommitsWithChanges is an alias for GetCommitsWithChanges.
