@@ -1,6 +1,0 @@
-Here is an executive summary of the repository activity from October 12 to October 14, 2026:
-
-* **Workflow & Clustering Engine Refinements:** Improved the article clustering workflow (`storyv2`), updating candidate selection limits, chunk thresholds, and optimization steps alongside robust system/user prompt restructuring for AI generation models.
-* **Database & Query Enhancements:** Optimized `FindSimilarArticles` query logic in PostgreSQL repository routines and adjusted article batch processing date ranges and fetch limits.
-* **Web Server Architecture & Template Management:** Refactored the HTTP web server (`server.go`) to introduce a unified `API` struct, dynamic routing for model-versioned endpoints (`/story/{modelName}/{version}`), and expanded template embedding support (`*.html`).
-* **UI/UX Overhauls:** Added multiple new versioned HTML templates (incorporating fresh Tailwind-based themes and Instagram-style story preview components) and increased the default view capacity from 5 to 10 latest stories.
