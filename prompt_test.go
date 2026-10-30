@@ -109,17 +109,21 @@ func TestWorkflowHelpers(t *testing.T) {
 		if got := FormatDateTag("2026-10-12", "2026-10-12"); got != "2026-10-12" {
 			t.Errorf("expected '2026-10-12', got %q", got)
 		}
-		if got := FormatDateTag("2026-10-12", "2026-10-15"); got != "2026-10-12_2026-10-15" {
-			t.Errorf("expected '2026-10-12_2026-10-15', got %q", got)
+		if got := FormatDateTag("2026-10-12", "2026-10-15"); got != "2026-10-12_to_2026-10-15" {
+			t.Errorf("expected '2026-10-12_to_2026-10-15', got %q", got)
 		}
 	})
 
 	t.Run("GenerateSummaryFilename", func(t *testing.T) {
-		if got := GenerateSummaryFilename("short", "", "2026-10-12", "2026-10-12"); got != "short_2026-10-12.md" {
-			t.Errorf("expected 'short_2026-10-12.md', got %q", got)
+		fixedTime := time.Date(2026, time.October, 31, 14, 30, 22, 0, time.UTC)
+		if got := GenerateCommitSummaryFilename("short", "", "2026-10-12", "2026-10-12", fixedTime); got != "commits_short_2026-10-12_143022.md" {
+			t.Errorf("expected 'commits_short_2026-10-12_143022.md', got %q", got)
 		}
-		if got := GenerateSummaryFilename("detailed", "feature/fast-gc", "2026-10-12", "2026-10-15"); got != "detailed_feature_fast-gc_2026-10-12_2026-10-15.md" {
-			t.Errorf("expected 'detailed_feature_fast-gc_2026-10-12_2026-10-15.md', got %q", got)
+		if got := GenerateCommitSummaryFilename("detailed", "feature/fast-gc", "2026-10-12", "2026-10-15", fixedTime); got != "commits_detailed_feature_fast-gc_2026-10-12_to_2026-10-15_143022.md" {
+			t.Errorf("expected 'commits_detailed_feature_fast-gc_2026-10-12_to_2026-10-15_143022.md', got %q", got)
+		}
+		if got := GenerateAnalysisSummaryFilename("detailed", "cli.go", "2026-10-31", fixedTime); got != "analysis_detailed_cli.go_2026-10-31_143022.md" {
+			t.Errorf("expected 'analysis_detailed_cli.go_2026-10-31_143022.md', got %q", got)
 		}
 	})
 
@@ -199,6 +203,28 @@ func TestWorkflowHelpers_LocalPaths(t *testing.T) {
 		}
 		if userLocal == "" {
 			t.Errorf("expected non-empty userLocal")
+		}
+	})
+
+	t.Run("DefaultAnalysisOutputDir", func(t *testing.T) {
+		fixedTime := time.Date(2026, time.October, 28, 14, 0, 0, 0, time.UTC)
+		origFinder := gitRootFinder
+		defer func() { gitRootFinder = origFinder }()
+
+		// Standalone
+		gitRootFinder = func(path string) string { return "" }
+		dir := DefaultAnalysisOutputDir("/tmp/somefile.go", fixedTime)
+		expected := filepath.Join("report", "2026", "october", "standalone", "analysis")
+		if dir != expected {
+			t.Errorf("expected %q, got %q", expected, dir)
+		}
+
+		// Inside git repo
+		gitRootFinder = func(path string) string { return "/Users/sarthak/code/golang/MyProject" }
+		dirGit := DefaultAnalysisOutputDir("scanner/rules.go", fixedTime)
+		expectedGit := filepath.Join("report", "2026", "october", "sarthak", "MyProject", "analysis")
+		if dirGit != expectedGit {
+			t.Errorf("expected %q, got %q", expectedGit, dirGit)
 		}
 	})
 }

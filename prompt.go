@@ -42,17 +42,23 @@ func FormatDateDesc(startDate, endDate string) string {
 
 // FormatDateTag returns a slug suitable for filenames representing the date or date range.
 func FormatDateTag(startDate, endDate string) string {
-	if startDate == endDate || endDate == "" {
-		return startDate
+	start := strings.TrimSpace(startDate)
+	end := strings.TrimSpace(endDate)
+	if start == "" && end == "" {
+		return ""
 	}
-	return fmt.Sprintf("%s_%s", startDate, endDate)
+	if start != "" && (end == "" || start == end) {
+		return start
+	}
+	if start == "" {
+		return end
+	}
+	return fmt.Sprintf("%s_to_%s", start, end)
 }
 
-// GenerateSummaryFilename produces the standard summary markdown filename based on summaryMode, branch, and dates:
-// {summary_type}_{branch}_{start_date}_{end_date}.md (or {summary_type}_{branch}_{start_date}.md if single date).
-// If branch is empty:
-// {summary_type}_{start_date}_{end_date}.md (or {summary_type}_{start_date}.md if single date).
-func GenerateSummaryFilename(summaryMode, branch, startDate, endDate string) string {
+// GenerateCommitSummaryFilename produces the standard summary markdown filename for git commit history:
+// commits_{summary_type}_{branch}_{dates}_{HHMMSS}.md (or commits_{summary_type}_{dates}_{HHMMSS}.md if branch is empty or HEAD).
+func GenerateCommitSummaryFilename(summaryMode, branch, startDate, endDate string, genTime ...time.Time) string {
 	mode := strings.ToLower(strings.TrimSpace(summaryMode))
 	if mode == "2" || strings.EqualFold(mode, "detailed") {
 		mode = "detailed"
@@ -60,18 +66,64 @@ func GenerateSummaryFilename(summaryMode, branch, startDate, endDate string) str
 		mode = "short"
 	}
 
+	t := time.Now()
+	if len(genTime) > 0 && !genTime[0].IsZero() {
+		t = genTime[0]
+	}
+	timeSlug := t.Format("150405")
+
 	dateSlug := FormatDateTag(startDate, endDate)
 	if dateSlug == "" {
-		dateSlug = time.Now().Format("2006-01-02")
+		dateSlug = t.Format("2006-01-02")
 	}
-	if branch != "" {
-		safeBranch := strings.ReplaceAll(strings.TrimSpace(branch), "/", "_")
-		return fmt.Sprintf("%s_%s_%s.md", mode, safeBranch, dateSlug)
+
+	trimmedBranch := strings.TrimSpace(branch)
+	if trimmedBranch != "" && !strings.EqualFold(trimmedBranch, "head") {
+		safeBranch := strings.ReplaceAll(trimmedBranch, "/", "_")
+		safeBranch = strings.ReplaceAll(safeBranch, `\`, "_")
+		return fmt.Sprintf("commits_%s_%s_%s_%s.md", mode, safeBranch, dateSlug, timeSlug)
 	}
-	return fmt.Sprintf("%s_%s.md", mode, dateSlug)
+	return fmt.Sprintf("commits_%s_%s_%s.md", mode, dateSlug, timeSlug)
 }
 
-// DefaultSummaryOutputDir returns the default output directory structure:
+// GenerateAnalysisSummaryFilename produces the standard summary markdown filename for direct file/codebase analysis:
+// analysis_{summary_type}_{target}_{date}_{HHMMSS}.md
+func GenerateAnalysisSummaryFilename(summaryMode, targetName, date string, genTime ...time.Time) string {
+	mode := strings.ToLower(strings.TrimSpace(summaryMode))
+	if mode == "2" || strings.EqualFold(mode, "detailed") {
+		mode = "detailed"
+	} else {
+		mode = "short"
+	}
+
+	t := time.Now()
+	if len(genTime) > 0 && !genTime[0].IsZero() {
+		t = genTime[0]
+	}
+	timeSlug := t.Format("150405")
+
+	cleanDate := strings.TrimSpace(date)
+	if cleanDate == "" {
+		cleanDate = t.Format("2006-01-02")
+	}
+
+	cleanTarget := strings.TrimSpace(targetName)
+	if cleanTarget == "" || cleanTarget == "." || cleanTarget == "/" {
+		cleanTarget = "project"
+	}
+	cleanTarget = strings.ReplaceAll(cleanTarget, "/", "_")
+	cleanTarget = strings.ReplaceAll(cleanTarget, `\`, "_")
+	cleanTarget = strings.ReplaceAll(cleanTarget, ",", "_")
+
+	return fmt.Sprintf("analysis_%s_%s_%s_%s.md", mode, cleanTarget, cleanDate, timeSlug)
+}
+
+// GenerateSummaryFilename provides backward compatibility, defaulting to commit summary naming.
+func GenerateSummaryFilename(summaryMode, branch, startDate, endDate string, genTime ...time.Time) string {
+	return GenerateCommitSummaryFilename(summaryMode, branch, startDate, endDate, genTime...)
+}
+
+// DefaultSummaryOutputDir returns the default output directory structure for commit summaries:
 // report/{year}/{month}/{user}/{repo}
 // where year and month are derived from generation time (with full lowercase month name).
 func DefaultSummaryOutputDir(repo string, genTime ...time.Time) string {
@@ -83,6 +135,64 @@ func DefaultSummaryOutputDir(repo string, genTime ...time.Time) string {
 	month := strings.ToLower(t.Month().String())
 	user, repoName := ExtractUserAndRepo(repo)
 	return filepath.Join("report", year, month, user, repoName)
+}
+
+// gitRootFinder locates the enclosing git repository root, mockable for unit testing.
+var gitRootFinder = func(path string) string {
+	dir := path
+	if dir == "" {
+		dir = "."
+	}
+	info, err := os.Stat(dir)
+	if err == nil && !info.IsDir() {
+		dir = filepath.Dir(dir)
+	}
+	cmd := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel")
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// ExtractUserAndRepoForPath determines the user and repository for a file or directory path.
+// If the path resides inside a git repository, it extracts the repo owner and name.
+// Otherwise, it returns ("standalone", "").
+func ExtractUserAndRepoForPath(pathInput string) (string, string) {
+	trimmed := strings.TrimSpace(pathInput)
+	if trimmed == "" {
+		trimmed = "."
+	}
+	if strings.Contains(trimmed, ",") {
+		parts := strings.Split(trimmed, ",")
+		if len(parts) > 0 {
+			trimmed = strings.TrimSpace(parts[0])
+		}
+	}
+
+	gitRoot := gitRootFinder(trimmed)
+	if gitRoot != "" {
+		return ExtractUserAndRepo(gitRoot)
+	}
+	return "standalone", ""
+}
+
+// DefaultAnalysisOutputDir returns the output directory structure for direct file/directory code analysis:
+// report/{year}/{month}/{user}/{repo}/analysis (if inside a git repository)
+// or report/{year}/{month}/standalone/analysis (if standalone)
+func DefaultAnalysisOutputDir(targetPath string, genTime ...time.Time) string {
+	t := time.Now()
+	if len(genTime) > 0 && !genTime[0].IsZero() {
+		t = genTime[0]
+	}
+	year := fmt.Sprintf("%04d", t.Year())
+	month := strings.ToLower(t.Month().String())
+
+	user, repoName := ExtractUserAndRepoForPath(targetPath)
+	if user == "standalone" || repoName == "" {
+		return filepath.Join("report", year, month, "standalone", "analysis")
+	}
+	return filepath.Join("report", year, month, user, repoName, "analysis")
 }
 
 // ExtractUserAndRepo parses user/owner and repository name from a repo string.
@@ -127,6 +237,10 @@ func ExtractUserAndRepo(repo string) (string, string) {
 func getGitRemoteOwner(dir string) string {
 	if dir == "" {
 		dir = "."
+	}
+	info, err := os.Stat(dir)
+	if err == nil && !info.IsDir() {
+		dir = filepath.Dir(dir)
 	}
 	cmd := exec.Command("git", "-C", dir, "config", "--get", "remote.origin.url")
 	out, err := cmd.Output()

@@ -2,12 +2,34 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+// ResolveUniqueFilePath checks if a file already exists at targetPath.
+// If it does, it appends an incrementing counter (_1, _2, etc.) before the extension
+// to prevent overwriting existing reports.
+func ResolveUniqueFilePath(targetPath string) string {
+	cleanPath := filepath.Clean(targetPath)
+	if _, err := os.Stat(cleanPath); errors.Is(err, os.ErrNotExist) {
+		return cleanPath
+	}
+
+	dir := filepath.Dir(cleanPath)
+	ext := filepath.Ext(cleanPath)
+	name := strings.TrimSuffix(filepath.Base(cleanPath), ext)
+
+	for i := 1; ; i++ {
+		candidate := filepath.Join(dir, fmt.Sprintf("%s_%d%s", name, i, ext))
+		if _, err := os.Stat(candidate); errors.Is(err, os.ErrNotExist) {
+			return candidate
+		}
+	}
+}
 
 // DefaultMaxTextBytes defines the maximum total text size in bytes (~500 KB, ~125k tokens)
 // ingested for direct file/directory analysis to prevent context window bloat and latency spikes.

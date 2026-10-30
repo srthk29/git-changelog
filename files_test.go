@@ -357,3 +357,35 @@ func TestDefineSummarizeCommitsFlow_PathAnalysis_WithSecretRedaction(t *testing.
 	}
 }
 
+func TestResolveUniqueFilePath(t *testing.T) {
+	tempDir := t.TempDir()
+	file1 := filepath.Join(tempDir, "report.md")
+
+	// When file does not exist, returns original path
+	if got := ResolveUniqueFilePath(file1); got != file1 {
+		t.Errorf("expected %q, got %q", file1, got)
+	}
+
+	// Create file1
+	if err := os.WriteFile(file1, []byte("content"), 0644); err != nil {
+		t.Fatalf("failed to create file: %v", err)
+	}
+
+	// Now should return report_1.md
+	file2 := filepath.Join(tempDir, "report_1.md")
+	if got := ResolveUniqueFilePath(file1); got != file2 {
+		t.Errorf("expected %q, got %q", file2, got)
+	}
+
+	// Create report_1.md
+	if err := os.WriteFile(file2, []byte("content"), 0644); err != nil {
+		t.Fatalf("failed to create file: %v", err)
+	}
+
+	// Now should return report_2.md
+	file3 := filepath.Join(tempDir, "report_2.md")
+	if got := ResolveUniqueFilePath(file1); got != file3 {
+		t.Errorf("expected %q, got %q", file3, got)
+	}
+}
+
