@@ -233,6 +233,7 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 					if prefs.OutputDir != "" && !filepath.IsAbs(targetPath) {
 						targetPath = filepath.Join(prefs.OutputDir, targetPath)
 					}
+					targetPath = ResolveUniqueFilePath(targetPath)
 					targetDir := filepath.Dir(targetPath)
 					if targetDir != "" && targetDir != "." {
 						if err := os.MkdirAll(targetDir, 0755); err != nil {
@@ -409,6 +410,7 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 			if prefs.OutputDir != "" && !filepath.IsAbs(targetPath) {
 				targetPath = filepath.Join(prefs.OutputDir, targetPath)
 			}
+			targetPath = ResolveUniqueFilePath(targetPath)
 			targetDir := filepath.Dir(targetPath)
 			if targetDir != "" && targetDir != "." {
 				if err := os.MkdirAll(targetDir, 0755); err != nil {

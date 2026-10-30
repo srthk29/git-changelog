@@ -59,16 +59,21 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 		if input.IsPathAnalysis() {
 			targetKey = input.Path
 			branchKey = filepath.Base(input.Path)
-			if ext := filepath.Ext(branchKey); ext != "" {
-				branchKey = strings.TrimSuffix(branchKey, ext)
-			}
 		}
 		if input.WriteToFile && filename == "" {
-			filename = GenerateSummaryFilename(mode, branchKey, input.StartDate, input.EndDate)
+			if input.IsPathAnalysis() {
+				filename = GenerateAnalysisSummaryFilename(mode, branchKey, input.StartDate)
+			} else {
+				filename = GenerateCommitSummaryFilename(mode, branchKey, input.StartDate, input.EndDate)
+			}
 		}
 		outputDir := input.OutputDir
 		if input.WriteToFile && outputDir == "" {
-			outputDir = DefaultSummaryOutputDir(targetKey)
+			if input.IsPathAnalysis() {
+				outputDir = DefaultAnalysisOutputDir(targetKey)
+			} else {
+				outputDir = DefaultSummaryOutputDir(targetKey)
+			}
 		}
 		return UserPreferences{
 			SummaryMode: mode,
@@ -104,7 +109,11 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 	if input.OutputDir != "" {
 		prefs.OutputDir = input.OutputDir
 	} else if prefs.WriteToFile && prefs.OutputDir == "" {
-		prefs.OutputDir = DefaultSummaryOutputDir(targetKey)
+		if input.IsPathAnalysis() {
+			prefs.OutputDir = DefaultAnalysisOutputDir(targetKey)
+		} else {
+			prefs.OutputDir = DefaultSummaryOutputDir(targetKey)
+		}
 	}
 	return prefs, nil
 }
@@ -142,8 +151,8 @@ func DefaultCLIPathAnalysisPrompter(targetPath, branch, startDate, endDate strin
 	var filename string
 	var outputDir string
 	if writeToFile {
-		filename = GenerateSummaryFilename(mode, branch, startDate, endDate)
-		outputDir = DefaultSummaryOutputDir(targetPath)
+		filename = GenerateAnalysisSummaryFilename(mode, branch, startDate)
+		outputDir = DefaultAnalysisOutputDir(targetPath)
 	}
 
 	return UserPreferences{
@@ -178,7 +187,7 @@ func DefaultCLISummaryPrompter(repo, branch, startDate, endDate string, commitCo
 	var filename string
 	var outputDir string
 	if writeToFile {
-		filename = GenerateSummaryFilename(mode, branch, startDate, endDate)
+		filename = GenerateCommitSummaryFilename(mode, branch, startDate, endDate)
 		outputDir = DefaultSummaryOutputDir(repo)
 	}
 

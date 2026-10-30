@@ -33,13 +33,32 @@ func TestResolvePreferences(t *testing.T) {
 		if !prefs.WriteToFile {
 			t.Errorf("expected writeToFile true")
 		}
-		expectedFilename := "detailed_2026-10-12.md"
-		if prefs.Filename != expectedFilename {
-			t.Errorf("expected filename %q, got %q", expectedFilename, prefs.Filename)
+		if !strings.HasPrefix(prefs.Filename, "commits_detailed_2026-10-12_") || !strings.HasSuffix(prefs.Filename, ".md") {
+			t.Errorf("expected filename matching 'commits_detailed_2026-10-12_*.md', got %q", prefs.Filename)
 		}
 		expectedOutputDir := DefaultSummaryOutputDir("owner/repo")
 		if prefs.OutputDir != expectedOutputDir {
 			t.Errorf("expected outputDir %q, got %q", expectedOutputDir, prefs.OutputDir)
+		}
+	})
+
+	t.Run("programmatic input path analysis", func(t *testing.T) {
+		input := RepoCommitInput{
+			Path:        "scanner/rules.go",
+			StartDate:   "2026-10-12",
+			EndDate:     "2026-10-12",
+			SummaryMode: "detailed",
+			WriteToFile: true,
+		}
+		prefs, err := ResolvePreferences(ctx, input, 1, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !strings.HasPrefix(prefs.Filename, "analysis_detailed_rules.go_2026-10-12_") || !strings.HasSuffix(prefs.Filename, ".md") {
+			t.Errorf("expected filename matching 'analysis_detailed_rules.go_2026-10-12_*.md', got %q", prefs.Filename)
+		}
+		if !strings.HasSuffix(prefs.OutputDir, "analysis") {
+			t.Errorf("expected outputDir ending with 'analysis', got %q", prefs.OutputDir)
 		}
 	})
 
