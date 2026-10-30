@@ -389,3 +389,79 @@ func TestResolveUniqueFilePath(t *testing.T) {
 	}
 }
 
+func TestDefineSummarizeCommitsFlow_PathAnalysis_InteractivePrompter_OutputDirectoryAndNaming(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	tempDir := t.TempDir()
+	sourceFile := filepath.Join(tempDir, "service.go")
+	_ = os.WriteFile(sourceFile, []byte("package service\nfunc Run() {}\n"), 0644)
+
+	var capturedWrittenFile string
+	mockWriter := func(filename string, data []byte, perm os.FileMode) error {
+		capturedWrittenFile = filename
+		return nil
+	}
+
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		return "Analysis of service.go", nil
+	}
+
+	// Mock gitRootFinder to simulate inside a git repo
+	origGitRoot := gitRootFinder
+	defer func() { gitRootFinder = origGitRoot }()
+	gitRootFinder = func(path string) string {
+		return "/Users/sarthak/Documents/code/golang/MyProject"
+	}
+
+	var prompterCalled bool
+	customPathPrompter := func(targetPath, branch, startDate, endDate string, fileCount int) (UserPreferences, error) {
+		prompterCalled = true
+		if targetPath != sourceFile {
+			t.Errorf("expected targetPath %q, got %q", sourceFile, targetPath)
+		}
+		if branch != "service.go" {
+			t.Errorf("expected branch 'service.go', got %q", branch)
+		}
+		filename := GenerateAnalysisSummaryFilename("detailed", branch, startDate)
+		outputDir := DefaultAnalysisOutputDir(targetPath)
+		return UserPreferences{
+			SummaryMode: "detailed",
+			WriteToFile: true,
+			Filename:    filename,
+			OutputDir:   outputDir,
+		}, nil
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, &mockGithubRepository{},
+		WithPathPreferencePrompter(customPathPrompter),
+		WithSummaryGenerator(mockGenerator),
+		WithFileWriter(mockWriter),
+	)
+
+	out, err := flow.Run(ctx, RepoCommitInput{
+		Path:       sourceFile,
+		SourceType: "path",
+		// SummaryMode left empty to trigger interactive prompter
+	})
+	if err != nil {
+		t.Fatalf("unexpected flow error: %v", err)
+	}
+
+	if !prompterCalled {
+		t.Errorf("expected path prompter to be called")
+	}
+
+	if !strings.HasSuffix(filepath.Dir(out.SavedFilePath), filepath.Join("MyProject", "analysis")) {
+		t.Errorf("expected SavedFilePath directory to end with 'MyProject/analysis', got: %s", out.SavedFilePath)
+	}
+
+	if !strings.HasPrefix(filepath.Base(out.SavedFilePath), "analysis_detailed_service.go_") || !strings.HasSuffix(out.SavedFilePath, ".md") {
+		t.Errorf("expected filename 'analysis_detailed_service.go_*.md', got: %s", filepath.Base(out.SavedFilePath))
+	}
+
+	if capturedWrittenFile != out.SavedFilePath {
+		t.Errorf("expected captured written file %q to match SavedFilePath %q", capturedWrittenFile, out.SavedFilePath)
+	}
+}
+

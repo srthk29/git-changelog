@@ -226,5 +226,13 @@ func TestWorkflowHelpers_LocalPaths(t *testing.T) {
 		if dirGit != expectedGit {
 			t.Errorf("expected %q, got %q", expectedGit, dirGit)
 		}
+
+		gitRootFinder = origFinder
+		realPath := "/Users/sarthak/Documents/code/golang/feed-pipeline/internal/youtube/youtube.go"
+		dirReal := DefaultAnalysisOutputDir(realPath, fixedTime)
+		expectedReal := filepath.Join("report", "2026", "october", "srthk29", "feed-pipeline", "analysis")
+		if dirReal != expectedReal {
+			t.Errorf("expected %q, got %q", expectedReal, dirReal)
+		}
 	})
 }

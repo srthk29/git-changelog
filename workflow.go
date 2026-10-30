@@ -28,13 +28,14 @@ type FileWriter func(filename string, data []byte, perm os.FileMode) error
 
 // FlowConfig holds injectable workflow components and options.
 type FlowConfig struct {
-	Prompter  PreferencePrompter
-	Generator SummaryGenerator
-	Writer    FileWriter
-	LocalRepo github.Repository
-	GHRepo    github.Repository
-	Scanner   scanner.SecretScanner
-	Progress  ProgressReporter
+	Prompter     PreferencePrompter
+	PathPrompter PreferencePrompter
+	Generator    SummaryGenerator
+	Writer       FileWriter
+	LocalRepo    github.Repository
+	GHRepo       github.Repository
+	Scanner      scanner.SecretScanner
+	Progress     ProgressReporter
 }
 
 // FlowOption configures a FlowConfig for DefineSummarizeCommitsFlow.
@@ -44,6 +45,13 @@ type FlowOption func(*FlowConfig)
 func WithPreferencePrompter(p PreferencePrompter) FlowOption {
 	return func(cfg *FlowConfig) {
 		cfg.Prompter = p
+	}
+}
+
+// WithPathPreferencePrompter configures a custom prompter for path analysis interactive preferences.
+func WithPathPreferencePrompter(p PreferencePrompter) FlowOption {
+	return func(cfg *FlowConfig) {
+		cfg.PathPrompter = p
 	}
 }
 
@@ -94,13 +102,14 @@ func WithProgressReporter(p ProgressReporter) FlowOption {
 // Go dependency injection and effortless testing across remote and local repository workflows.
 func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts ...FlowOption) *core.Flow[RepoCommitInput, WorkflowOutput, struct{}] {
 	cfg := FlowConfig{
-		Prompter:  DefaultCLISummaryPrompter,
-		Generator: DefaultSummaryGenerator,
-		Writer:    os.WriteFile,
-		LocalRepo: github.NewLocalRepository(),
-		GHRepo:    github.NewGHCLIRepository(),
-		Scanner:   scanner.NewDefaultScanner(),
-		Progress:  NoopProgressReporter{},
+		Prompter:     DefaultCLISummaryPrompter,
+		PathPrompter: DefaultCLIPathAnalysisPrompter,
+		Generator:    DefaultSummaryGenerator,
+		Writer:       os.WriteFile,
+		LocalRepo:    github.NewLocalRepository(),
+		GHRepo:       github.NewGHCLIRepository(),
+		Scanner:      scanner.NewDefaultScanner(),
+		Progress:     NoopProgressReporter{},
 	}
 	for _, opt := range opts {
 		opt(&cfg)
@@ -316,7 +325,11 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 
 	// --- STEP 2: Resolve user preferences ---
 	prefs, err := genkit.Run(ctx, "promptUserPreferences", func() (UserPreferences, error) {
-		return ResolvePreferences(ctx, input, len(files), cfg.Prompter)
+		prompter := cfg.PathPrompter
+		if prompter == nil {
+			prompter = DefaultCLIPathAnalysisPrompter
+		}
+		return ResolvePreferences(ctx, input, len(files), prompter)
 	})
 	if err != nil {
 		return WorkflowOutput{}, err

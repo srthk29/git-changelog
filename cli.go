@@ -95,9 +95,6 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 	if input.IsPathAnalysis() {
 		targetKey = input.Path
 		branchKey = filepath.Base(input.Path)
-		if ext := filepath.Ext(branchKey); ext != "" {
-			branchKey = strings.TrimSuffix(branchKey, ext)
-		}
 	}
 	prefs, err := prompter(targetKey, branchKey, input.StartDate, input.EndDate, commitCount)
 	if err != nil {
