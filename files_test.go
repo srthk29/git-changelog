@@ -277,6 +277,24 @@ func TestDefineSummarizeCommitsFlow_PathAnalysisWorkflow(t *testing.T) {
 		t.Errorf("expected written data to match summary output")
 	}
 
+	// Verify metadata header
+	for _, expectedHeader := range []string{
+		"**Analysis Metadata**",
+		"- **Date:**",
+		"- **LLM Model Name:** Gemini",
+		"- **Thinking Tokens:** None",
+		"- **Directory:**",
+		"- **File(s):** controller.go, service.go",
+		"- **Total Files & Size:** 2 file(s)",
+		"- **Languages / File Types:** Go (.go)",
+		"- **Summary Mode:** Detailed",
+		"- **Security Scan:** Clean (0 secrets detected)",
+	} {
+		if !strings.Contains(out.Summary, expectedHeader) {
+			t.Errorf("expected out.Summary to contain metadata header %q, got: %s", expectedHeader, out.Summary)
+		}
+	}
+
 	// Verify progress reporter messages
 	joinedCalls := strings.Join(progressCalls, "\n")
 	if !strings.Contains(joinedCalls, "Collected 2 file(s) for analysis") {

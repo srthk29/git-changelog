@@ -378,6 +378,24 @@ func TestDefineSummarizeCommitsFlow_WithCommits_Programmatic(t *testing.T) {
 	if string(capturedWrittenData) != output.Summary {
 		t.Errorf("expected written data to match output.Summary")
 	}
+
+	// Verify metadata header
+	for _, expectedHeader := range []string{
+		"**Analysis Metadata**",
+		"- **Date:**",
+		"- **LLM Model Name:** Gemini",
+		"- **Thinking Tokens:** None",
+		"- **Repository:** owner/repo",
+		"- **Branch:** main",
+		"- **Date Range:** 2026-10-15 to 2026-10-15",
+		"- **Commit Count:** 1 commit(s)",
+		"- **Summary Mode:** Detailed",
+		"- **Security Scan:** Clean (0 secrets detected)",
+	} {
+		if !strings.Contains(output.Summary, expectedHeader) {
+			t.Errorf("expected output.Summary to contain metadata header %q, got: %s", expectedHeader, output.Summary)
+		}
+	}
 }
 
 func TestDefineSummarizeCommitsFlow_WithCommits_Prompter(t *testing.T) {

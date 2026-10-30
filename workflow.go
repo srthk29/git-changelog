@@ -199,8 +199,11 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 			cfg.Progress.Start("Generating senior engineering summary with Gemini...")
 			prompt := BuildSummaryPrompt(input.Repo, input.Branch, input.StartDate, input.EndDate, prefs.SummaryMode, sanitizedCommits, input.IsLocal())
 
+			genMeta := &GenerationMeta{}
+			callCtx := ContextWithGenMeta(ctx, genMeta)
+
 			rawSummary, err := genkit.Run(ctx, "generateSummaryText", func() (string, error) {
-				return cfg.Generator(ctx, g, prompt)
+				return cfg.Generator(callCtx, g, prompt)
 			})
 			if err != nil {
 				cfg.Progress.Fail(fmt.Sprintf("Summary generation failed: %v", err))
@@ -210,12 +213,16 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 
 			// --- STEP 7: Commit Links Integrity (Remote only) ---
 			// For local git repositories, clickable URLs for commit hashes are intentionally omitted.
-			var summaryText string
+			var summaryBody string
 			if input.IsLocal() {
-				summaryText = rawSummary
+				summaryBody = rawSummary
 			} else {
-				summaryText = github.EnsureCommitLinks(rawSummary, input.Repo, sanitizedCommits)
+				summaryBody = github.EnsureCommitLinks(rawSummary, input.Repo, sanitizedCommits)
 			}
+
+			// Prepend Option A Analysis Metadata Header
+			header := BuildCommitSummaryMetadataHeader(input, sanitizedCommits, prefs.SummaryMode, scanResult.TotalLeaks, genMeta)
+			summaryText := header + summaryBody
 
 			// --- STEP 8: Optionally Write Summary to a File (Traced Sub-step) ---
 			var savedPath string
@@ -274,6 +281,11 @@ func DefaultSummaryGenerator(ctx context.Context, g *genkit.Genkit, prompt strin
 	)
 	if err != nil {
 		return "", fmt.Errorf("failed to generate summary: %w", err)
+	}
+	if meta := GenMetaFromContext(ctx); meta != nil {
+		if resp.Usage != nil {
+			meta.ThoughtsTokens = resp.Usage.ThoughtsTokens
+		}
 	}
 	return resp.Text(), nil
 }
@@ -373,14 +385,20 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 		cfg.Progress.Start("Generating detailed code breakdown and senior resume points with Gemini...")
 	}
 	prompt := BuildFileAnalysisPrompt(targetName, prefs.SummaryMode, sanitizedFiles)
+	genMeta := &GenerationMeta{}
+	callCtx := ContextWithGenMeta(ctx, genMeta)
+
 	rawSummary, err := genkit.Run(ctx, "generateSummaryText", func() (string, error) {
-		return cfg.Generator(ctx, g, prompt)
+		return cfg.Generator(callCtx, g, prompt)
 	})
 	if err != nil {
 		cfg.Progress.Fail(fmt.Sprintf("Analysis generation failed: %v", err))
 		return WorkflowOutput{}, err
 	}
 	cfg.Progress.Success("Analysis generated successfully")
+
+	header := BuildPathAnalysisMetadataHeader(input, sanitizedFiles, prefs.SummaryMode, scanResult.TotalLeaks, genMeta)
+	summaryText := header + rawSummary
 
 	// --- STEP 5: Optionally write to file ---
 	var savedPath string
@@ -397,7 +415,7 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 					return "", fmt.Errorf("failed to create output directory %s: %w", targetDir, err)
 				}
 			}
-			if err := cfg.Writer(targetPath, []byte(rawSummary), 0644); err != nil {
+			if err := cfg.Writer(targetPath, []byte(summaryText), 0644); err != nil {
 				return "", fmt.Errorf("failed to write analysis file: %w", err)
 			}
 			return targetPath, nil
@@ -416,7 +434,7 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 		CommitCount:     len(sanitizedFiles),
 		FileCount:       len(sanitizedFiles),
 		SummaryType:     prefs.SummaryMode,
-		Summary:         rawSummary,
+		Summary:         summaryText,
 		SavedFilePath:   savedPath,
 		SecretsDetected: scanResult.TotalLeaks,
 		SecurityAudit:   scanResult.Audits,
