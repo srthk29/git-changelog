@@ -283,35 +283,40 @@ func BuildSummaryPrompt(repo, branch, startDate, endDate, summaryMode string, co
 	if summaryMode == "detailed" {
 		var commitFormatting string
 		if local {
-			commitFormatting = `2. Detailed Technical Breakdown & Code Changes (Middle Section - Required):
+			commitFormatting = `3. Detailed Technical Breakdown & Code Changes (Middle Section - Required):
    - Group the changes logically by module/theme or commit-by-commit.
    - For every commit mentioned, reference its commit ID or short hash formatted as inline code (e.g. ` + "`1d3ae6f`" + `). Do NOT generate URLs or markdown links for commit hashes.
    - Clearly explain what changed in each modified file and describe the architectural, functional, and system design impact.
    - MANDATORY CODE CHANGES: For each modified file or key commit, you MUST include representative code snippets or diff blocks (formatted using markdown code blocks such as ` + "```go" + ` or ` + "```diff" + `) illustrating the exact code changes made (e.g., before/after changes, new structs, modified function signatures, or critical business logic) directly from the provided file diffs.
 
-3. Commit Reference Formatting:
+4. Commit Reference Formatting:
    - Any commit ID or hash mentioned anywhere throughout the summary should be formatted as inline code (e.g. ` + "`1d3ae6f`" + `). Do not create hyperlinks or URLs.`
 		} else {
-			commitFormatting = fmt.Sprintf(`2. Detailed Technical Breakdown & Code Changes (Middle Section - Required):
+			commitFormatting = fmt.Sprintf(`3. Detailed Technical Breakdown & Code Changes (Middle Section - Required):
    - Group the changes logically by module/theme or commit-by-commit.
    - For every commit mentioned, you MUST format its commit ID as a markdown link pointing directly to its GitHub commit page using the format [<short-sha>](https://github.com/%s/commit/<sha>) (for example, [`+"`1d3ae6f`"+`](https://github.com/%s/commit/1d3ae6f)). Never output bare unlinked commit hashes.
    - Clearly explain what changed in each modified file and describe the architectural, functional, and system design impact.
    - MANDATORY CODE CHANGES: For each modified file or key commit, you MUST include representative code snippets or diff blocks (formatted using markdown code blocks such as `+"```go"+` or `+"```diff"+`) illustrating the exact code changes made (e.g., before/after changes, new structs, modified function signatures, or critical business logic) directly from the provided file diffs.
 
-3. Commit Links Integrity:
+4. Commit Links Integrity:
    - Any commit ID or hash mentioned anywhere throughout the summary (including in tables, lists, or headers) MUST be a clickable markdown link to the exact GitHub commit URL: [<short-sha>](https://github.com/%s/commit/<sha>).`, repo, repo, repo)
 		}
 
 		styleInstruction = fmt.Sprintf(`Provide a comprehensive, senior staff engineer-level technical summary of the activity for %s %s.
-Strictly adhere to the following 4 structural requirements:
+Strictly adhere to the following 5 structural requirements:
 
 1. TL;DR (Top Section - Required):
    - Begin immediately at the very top with a "### TL;DR" section.
    - Provide exactly 3 to 4 concise, high-impact bullet points summarizing the core changes, engineering milestones, and primary accomplishments at a glance.
 
+2. Plain English Overview (Required):
+   - Immediately follow with a section titled: "### Plain English Overview".
+   - Provide 3 to 5 clear bullet points summarizing the changes in plain English.
+   - Explain what was changed, added, or fixed in simple, accessible language that non-technical stakeholders (such as product managers, clients, or executives) can easily understand, without relying on dense technical jargon.
+
 %s
 
-4. Resume Bullet Points for Senior Engineers (Bottom Section - Required):
+5. Resume Bullet Points for Senior Engineers (Bottom Section - Required):
    - Conclude with a dedicated section at the very bottom titled: "### Resume Bullet Points (Senior Engineer Impact)".
    - Provide 3 to 5 bullet points that an engineer can directly add to their resume for these changes.
    - These bullet points must strictly reflect what technical recruiters and engineering hiring managers look for in Senior / Staff Engineers:
@@ -321,9 +326,9 @@ Strictly adhere to the following 4 structural requirements:
 			repoDesc, dateDesc, commitFormatting)
 	} else {
 		if local {
-			styleInstruction = "Provide a concise, high-level executive summary (3-5 bullet points maximum) capturing the core changes made without low-level file clutter. If you mention any commit ID or hash, format it as inline code (e.g. `1d3ae6f`). Do not create hyperlinks or URLs."
+			styleInstruction = "Provide a concise, high-level executive summary in plain English (3-5 bullet points maximum) capturing the core changes made without low-level file clutter. In addition, include a dedicated '### Plain English Overview' section with bullet points summarizing the changes in plain English for non-technical readers. If you mention any commit ID or hash, format it as inline code (e.g. `1d3ae6f`). Do not create hyperlinks or URLs."
 		} else {
-			styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary (3-5 bullet points maximum) capturing the core changes made without low-level file clutter.
+			styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary in plain English (3-5 bullet points maximum) capturing the core changes made without low-level file clutter. In addition, include a dedicated '### Plain English Overview' section with bullet points summarizing the changes in plain English for non-technical readers.
 IMPORTANT: If you mention any commit ID or hash, it MUST be formatted as a clickable markdown link to the exact GitHub commit page: [<short-sha>](https://github.com/%s/commit/<sha>). Never output bare unlinked commit hashes.`, repo)
 		}
 	}
@@ -355,22 +360,27 @@ func BuildFileAnalysisPrompt(targetName, summaryMode string, files []SourceFile)
 	var styleInstruction string
 	if summaryMode == "detailed" {
 		styleInstruction = fmt.Sprintf(`Provide a comprehensive, senior staff engineer-level technical breakdown of %s based strictly on the provided file contents.
-Strictly adhere to the following 4 structural requirements:
+Strictly adhere to the following 5 structural requirements:
 
 1. TL;DR (Top Section - Required):
    - Begin immediately at the very top with a "### TL;DR" section.
    - Provide exactly 3 to 4 concise, high-impact bullet points summarizing the core responsibilities, technology stack, and primary engineering architecture of the component at a glance.
 
-2. In-Depth Component & Codebase Breakdown (Middle Section - Required):
+2. Plain English Overview (Required):
+   - Immediately follow with a section titled: "### Plain English Overview".
+   - Provide 3 to 5 clear bullet points summarizing the codebase and component in plain English.
+   - Explain what the code does, its purpose, and core workflows in simple, accessible language that non-technical stakeholders (such as product managers, clients, or executives) can easily understand, without relying on dense technical jargon.
+
+3. In-Depth Component & Codebase Breakdown (Middle Section - Required):
    - Group the analysis logically by file, package, or functional module.
    - Clearly explain what each file or module does, its public interfaces/APIs, core structs/types, key functions, and business logic.
    - MANDATORY CODE SNIPPETS: For each core component, you MUST include representative code snippets or blocks illustrating key structs, interfaces, algorithms, or execution flows directly from the analyzed files.
 
-3. System Architecture, Patterns & Reliability (Required):
+4. System Architecture, Patterns & Reliability (Required):
    - Detail the architectural and software design patterns used (e.g. Dependency Injection, Worker Pools, Observer, Middleware, Pipeline).
    - Describe error handling strategies, concurrency models/thread safety, and system scalability or maintainability boundaries.
 
-4. Resume Bullet Points for Senior Engineers (Bottom Section - Required):
+5. Resume Bullet Points for Senior Engineers (Bottom Section - Required):
    - Conclude with a dedicated section at the very bottom titled: "### Resume Bullet Points (Senior Engineer Impact)".
    - Provide 3 to 5 bullet points that an engineer can directly add to their resume for these changes or components.
    - These bullet points must strictly reflect what technical recruiters and engineering hiring managers look for in Senior / Staff Engineers:
@@ -378,7 +388,7 @@ Strictly adhere to the following 4 structural requirements:
      * Use strong, active senior engineering action verbs (e.g. "Architected", "Spearheaded", "Engineered", "Designed", "Streamlined", "Refactored", "Optimized").
      * Follow the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") incorporating specific technologies and measurable engineering outcomes derived from the analyzed code.`, targetName)
 	} else {
-		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary (3-5 bullet points) capturing what %s does, its primary modules, and core architectural responsibilities without low-level file clutter. Conclude with 2-3 Google X-Y-Z formula resume bullet points highlighting senior engineering impact.`, targetName)
+		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary (3-5 bullet points) capturing what %s does, its primary modules, and core architectural responsibilities without low-level file clutter. In addition, include a dedicated '### Plain English Overview' section with bullet points summarizing the code/component in plain English for non-technical stakeholders. Conclude with 2-3 Google X-Y-Z formula resume bullet points highlighting senior engineering impact.`, targetName)
 	}
 
 	return fmt.Sprintf(`You are a senior staff engineer reviewing and explaining the codebase for %s.

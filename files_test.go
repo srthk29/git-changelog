@@ -163,6 +163,7 @@ func TestBuildFileAnalysisPrompt(t *testing.T) {
 
 		expectedSections := []string{
 			"### TL;DR",
+			"### Plain English Overview",
 			"In-Depth Component & Codebase Breakdown",
 			"System Architecture, Patterns & Reliability",
 			"### Resume Bullet Points (Senior Engineer Impact)",
@@ -180,6 +181,9 @@ func TestBuildFileAnalysisPrompt(t *testing.T) {
 		prompt := BuildFileAnalysisPrompt("auth-service", "short", files)
 		if !strings.Contains(prompt, "executive summary") {
 			t.Errorf("expected short mode prompt to mention executive summary")
+		}
+		if !strings.Contains(prompt, "### Plain English Overview") {
+			t.Errorf("expected short mode prompt to contain '### Plain English Overview'")
 		}
 	})
 }

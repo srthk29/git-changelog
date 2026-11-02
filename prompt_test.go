@@ -27,7 +27,7 @@ func TestBuildSummaryPrompt(t *testing.T) {
 		},
 	}
 
-	t.Run("detailed mode with all 4 change request requirements", func(t *testing.T) {
+	t.Run("detailed mode with all 5 change request requirements", func(t *testing.T) {
 		prompt := BuildSummaryPrompt("srthk29/RSSGenkitWorkflow", "main", "2026-10-12", "2026-10-14", "detailed", commits)
 
 		// 1. Must include 3-4 bullet point TLDR at the top
@@ -38,7 +38,15 @@ func TestBuildSummaryPrompt(t *testing.T) {
 			t.Errorf("expected prompt to specify 3-4 bullet points for TLDR, got:\n%s", prompt)
 		}
 
-		// 2. Must include code changes
+		// 2. Must include Plain English Overview below TLDR
+		if !strings.Contains(prompt, "### Plain English Overview") {
+			t.Errorf("expected prompt to require '### Plain English Overview', got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "plain English") {
+			t.Errorf("expected prompt to require plain English summary, got:\n%s", prompt)
+		}
+
+		// 3. Must include code changes
 		if !strings.Contains(prompt, "MANDATORY CODE CHANGES") && !strings.Contains(prompt, "CODE CHANGES") {
 			t.Errorf("expected prompt to require code changes, got:\n%s", prompt)
 		}
@@ -46,12 +54,12 @@ func TestBuildSummaryPrompt(t *testing.T) {
 			t.Errorf("expected prompt to specify code snippets or diff blocks, got:\n%s", prompt)
 		}
 
-		// 3. Must link commit IDs to GitHub page
+		// 4. Must link commit IDs to GitHub page
 		if !strings.Contains(prompt, "https://github.com/srthk29/RSSGenkitWorkflow/commit/<sha>") {
 			t.Errorf("expected prompt to specify exact commit URL pattern, got:\n%s", prompt)
 		}
 
-		// 4. Must include resume bullet points section reflecting senior engineer criteria
+		// 5. Must include resume bullet points section reflecting senior engineer criteria
 		if !strings.Contains(prompt, "### Resume Bullet Points (Senior Engineer Impact)") {
 			t.Errorf("expected prompt to require resume section, got:\n%s", prompt)
 		}
@@ -71,11 +79,17 @@ func TestBuildSummaryPrompt(t *testing.T) {
 		}
 	})
 
-	t.Run("short mode includes commit link requirement", func(t *testing.T) {
+	t.Run("short mode includes commit link requirement and plain english overview", func(t *testing.T) {
 		prompt := BuildSummaryPrompt("srthk29/RSSGenkitWorkflow", "", "2026-10-12", "2026-10-12", "short", commits)
 
 		if !strings.Contains(prompt, "executive summary") {
 			t.Errorf("expected executive summary instruction in short mode, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "### Plain English Overview") {
+			t.Errorf("expected prompt to require '### Plain English Overview' in short mode, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "plain English") {
+			t.Errorf("expected plain English mention in short mode prompt, got:\n%s", prompt)
 		}
 		if !strings.Contains(prompt, "https://github.com/srthk29/RSSGenkitWorkflow/commit/<sha>") {
 			t.Errorf("expected commit link requirement in short mode, got:\n%s", prompt)
