@@ -318,17 +318,33 @@ Strictly adhere to the following 5 structural requirements:
 
 5. Resume Bullet Points for Senior Engineers (Bottom Section - Required):
    - Conclude with a dedicated section at the very bottom titled: "### Resume Bullet Points (Senior Engineer Impact)".
-   - Provide 3 to 5 bullet points that an engineer can directly add to their resume for these changes.
-   - These bullet points must strictly reflect what technical recruiters and engineering hiring managers look for in Senior / Staff Engineers:
-     * Focus on technical leadership, architectural decisions, system reliability, maintainability, scalability, and developer velocity.
-     * Use strong, active senior engineering action verbs (e.g. "Architected", "Spearheaded", "Engineered", "Designed", "Streamlined", "Refactored", "Optimized").
-     * Follow the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") incorporating specific technologies and measurable engineering outcomes derived from the commits and diffs.`,
+   - Provide 3 to 5 high-impact bullet points that an engineer can directly add to their resume for these changes.
+   - Strictly adhere to modern FAANG / Tier-1 engineering resume and ATS standards:
+     * Structure & Scannability: Each bullet point MUST begin with a bolded action verb and core capability/domain hook, following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]"):
+       `+"`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`"+`
+     * Anti-Hallucination for Metrics: Ground all metrics [Y] strictly in verifiable facts from the commits and diffs (e.g. lines of boilerplate eliminated, batch sizes or capacity increased, test cases added). If no quantitative production metrics are present in the diff, articulate concrete architectural outcomes (e.g., eliminated race conditions, enabled non-interactive CI automation, prevented secret exposure, ensured thread safety) instead of fabricating synthetic percentages or latency numbers.
+     * Senior/Staff Competencies: Emphasize technical leadership, architectural decisions, system reliability, maintainability, scalability, and developer velocity.
+     * Technical Keyword Density: Explicitly embed specific technologies, packages, protocols, design patterns, and Go primitives used (e.g., streaming decoders, concurrency primitives, middleware, worker pools, interfaces).
+     * Power Action Verbs: Use strong senior engineering verbs (e.g. "Architected", "Spearheaded", "Engineered", "Designed", "Hardened", "Decoupled", "Orchestrated", "Standardized", "Pioneered", "Automated", "Optimized", "Refactored").`,
 			repoDesc, dateDesc, commitFormatting)
 	} else {
 		if local {
-			styleInstruction = "Provide a concise, high-level executive summary in plain English (3-5 bullet points maximum) capturing the core changes made without low-level file clutter. In addition, include a dedicated '### Plain English Overview' section with bullet points summarizing the changes in plain English for non-technical readers. If you mention any commit ID or hash, format it as inline code (e.g. `1d3ae6f`). Do not create hyperlinks or URLs."
+			styleInstruction = `Provide a concise, high-level executive summary in plain English (3-5 bullet points maximum) capturing the core changes made without low-level file clutter.
+Include a dedicated "### Plain English Overview" section with bullet points summarizing the changes in plain English for non-technical readers.
+Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing 2-3 high-impact bullet points adhering to modern FAANG / Tier-1 engineering resume and ATS standards:
+- Each bullet MUST begin with a bolded hook following the Google X-Y-Z formula: ` + "`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`" + `
+- Ground metrics strictly in verifiable facts from the commits/diffs, avoiding fabricated percentages or latency numbers.
+- Emphasize architectural decisions, concrete technologies/patterns used, and tangible engineering outcomes.
+- Use strong senior action verbs (e.g. "Architected", "Engineered", "Hardened", "Decoupled", "Optimized", "Standardized").
+If you mention any commit ID or hash, format it as inline code (e.g. ` + "`1d3ae6f`" + `). Do not create hyperlinks or URLs.`
 		} else {
-			styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary in plain English (3-5 bullet points maximum) capturing the core changes made without low-level file clutter. In addition, include a dedicated '### Plain English Overview' section with bullet points summarizing the changes in plain English for non-technical readers.
+			styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary in plain English (3-5 bullet points maximum) capturing the core changes made without low-level file clutter.
+Include a dedicated "### Plain English Overview" section with bullet points summarizing the changes in plain English for non-technical readers.
+Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing 2-3 high-impact bullet points adhering to modern FAANG / Tier-1 engineering resume and ATS standards:
+- Each bullet MUST begin with a bolded hook following the Google X-Y-Z formula: `+"`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`"+`
+- Ground metrics strictly in verifiable facts from the commits/diffs, avoiding fabricated percentages or latency numbers.
+- Emphasize architectural decisions, concrete technologies/patterns used, and tangible engineering outcomes.
+- Use strong senior action verbs (e.g. "Architected", "Engineered", "Hardened", "Decoupled", "Optimized", "Standardized").
 IMPORTANT: If you mention any commit ID or hash, it MUST be formatted as a clickable markdown link to the exact GitHub commit page: [<short-sha>](https://github.com/%s/commit/<sha>). Never output bare unlinked commit hashes.`, repo)
 		}
 	}
@@ -382,13 +398,22 @@ Strictly adhere to the following 5 structural requirements:
 
 5. Resume Bullet Points for Senior Engineers (Bottom Section - Required):
    - Conclude with a dedicated section at the very bottom titled: "### Resume Bullet Points (Senior Engineer Impact)".
-   - Provide 3 to 5 bullet points that an engineer can directly add to their resume for these changes or components.
-   - These bullet points must strictly reflect what technical recruiters and engineering hiring managers look for in Senior / Staff Engineers:
-     * Focus on technical leadership, architectural decisions, system reliability, maintainability, scalability, and developer velocity.
-     * Use strong, active senior engineering action verbs (e.g. "Architected", "Spearheaded", "Engineered", "Designed", "Streamlined", "Refactored", "Optimized").
-     * Follow the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") incorporating specific technologies and measurable engineering outcomes derived from the analyzed code.`, targetName)
+   - Provide 3 to 5 high-impact bullet points that an engineer can directly add to their resume for these changes or components.
+   - Strictly adhere to modern FAANG / Tier-1 engineering resume and ATS standards:
+     * Structure & Scannability: Each bullet point MUST begin with a bolded action verb and core capability/domain hook, following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]"):
+       `+"`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`"+`
+     * Anti-Hallucination for Metrics: Ground all metrics [Y] strictly in verifiable facts from the analyzed code (e.g. lines eliminated, APIs exposed, concurrency limits, test coverage). If no quantitative production metrics are present in the code, articulate concrete architectural outcomes (e.g., thread safety, clean domain abstractions, loose coupling, deterministic error handling) instead of fabricating synthetic percentages or latency numbers.
+     * Senior/Staff Competencies: Emphasize technical leadership, architectural decisions, system reliability, maintainability, scalability, and developer velocity.
+     * Technical Keyword Density: Explicitly embed specific technologies, packages, protocols, design patterns, and Go primitives used (e.g., streaming decoders, concurrency primitives, middleware, worker pools, interfaces).
+     * Power Action Verbs: Use strong senior engineering verbs (e.g. "Architected", "Spearheaded", "Engineered", "Designed", "Hardened", "Decoupled", "Orchestrated", "Standardized", "Pioneered", "Automated", "Optimized", "Refactored").`, targetName)
 	} else {
-		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary (3-5 bullet points) capturing what %s does, its primary modules, and core architectural responsibilities without low-level file clutter. In addition, include a dedicated '### Plain English Overview' section with bullet points summarizing the code/component in plain English for non-technical stakeholders. Conclude with 2-3 Google X-Y-Z formula resume bullet points highlighting senior engineering impact.`, targetName)
+		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary (3-5 bullet points) capturing what %s does, its primary modules, and core architectural responsibilities without low-level file clutter.
+Include a dedicated "### Plain English Overview" section with bullet points summarizing the code/component in plain English for non-technical stakeholders.
+Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing 2-3 high-impact bullet points adhering to modern FAANG / Tier-1 engineering resume and ATS standards:
+- Each bullet MUST begin with a bolded hook following the Google X-Y-Z formula: `+"`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`"+`
+- Ground metrics strictly in verifiable facts from the analyzed code, avoiding fabricated percentages or latency numbers.
+- Emphasize architectural decisions, concrete technologies/patterns used, and tangible engineering outcomes.
+- Use strong senior action verbs (e.g. "Architected", "Engineered", "Hardened", "Decoupled", "Optimized", "Standardized").`, targetName)
 	}
 
 	return fmt.Sprintf(`You are a senior staff engineer reviewing and explaining the codebase for %s.

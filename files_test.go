@@ -169,6 +169,8 @@ func TestBuildFileAnalysisPrompt(t *testing.T) {
 			"### Resume Bullet Points (Senior Engineer Impact)",
 			"pkg/auth/auth.go",
 			"type Service struct{}",
+			"**[Action Verb + Technical Domain]**",
+			"Anti-Hallucination for Metrics",
 		}
 		for _, sec := range expectedSections {
 			if !strings.Contains(prompt, sec) {
@@ -184,6 +186,12 @@ func TestBuildFileAnalysisPrompt(t *testing.T) {
 		}
 		if !strings.Contains(prompt, "### Plain English Overview") {
 			t.Errorf("expected short mode prompt to contain '### Plain English Overview'")
+		}
+		if !strings.Contains(prompt, "### Resume Bullet Points (Senior Engineer Impact)") {
+			t.Errorf("expected short mode prompt to contain '### Resume Bullet Points (Senior Engineer Impact)'")
+		}
+		if !strings.Contains(prompt, "Google X-Y-Z formula") {
+			t.Errorf("expected short mode prompt to mention Google X-Y-Z formula")
 		}
 	})
 }

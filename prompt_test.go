@@ -66,6 +66,12 @@ func TestBuildSummaryPrompt(t *testing.T) {
 		if !strings.Contains(prompt, "Google X-Y-Z formula") {
 			t.Errorf("expected prompt to specify Google X-Y-Z formula for resume bullet points, got:\n%s", prompt)
 		}
+		if !strings.Contains(prompt, "**[Action Verb + Technical Domain]**") {
+			t.Errorf("expected prompt to specify bolded action verb hook, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "Anti-Hallucination for Metrics") {
+			t.Errorf("expected prompt to require anti-hallucination metric rule, got:\n%s", prompt)
+		}
 
 		// Context details: repo, branch, dates
 		if !strings.Contains(prompt, "srthk29/RSSGenkitWorkflow (branch: main)") {
@@ -79,7 +85,7 @@ func TestBuildSummaryPrompt(t *testing.T) {
 		}
 	})
 
-	t.Run("short mode includes commit link requirement and plain english overview", func(t *testing.T) {
+	t.Run("short mode includes commit link requirement, plain english overview, and resume bullet points", func(t *testing.T) {
 		prompt := BuildSummaryPrompt("srthk29/RSSGenkitWorkflow", "", "2026-10-12", "2026-10-12", "short", commits)
 
 		if !strings.Contains(prompt, "executive summary") {
@@ -90,6 +96,12 @@ func TestBuildSummaryPrompt(t *testing.T) {
 		}
 		if !strings.Contains(prompt, "plain English") {
 			t.Errorf("expected plain English mention in short mode prompt, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "### Resume Bullet Points (Senior Engineer Impact)") {
+			t.Errorf("expected resume bullet points in short mode prompt, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "Google X-Y-Z formula") {
+			t.Errorf("expected Google X-Y-Z formula in short mode prompt, got:\n%s", prompt)
 		}
 		if !strings.Contains(prompt, "https://github.com/srthk29/RSSGenkitWorkflow/commit/<sha>") {
 			t.Errorf("expected commit link requirement in short mode, got:\n%s", prompt)
