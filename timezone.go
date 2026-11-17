@@ -108,6 +108,39 @@ func ValidateAndNormalizeInput(input *RepoCommitInput) (ValidatedDates, error) {
 		input.Timezone = loc.String()
 	}
 
+	if input.IsFeatureTrace() {
+		input.EntryFile = strings.TrimSpace(input.EntryFile)
+		if input.EntryFile == "" {
+			return ValidatedDates{}, errors.New("compulsory input 'entryFile' cannot be empty")
+		}
+		if input.IsLocal() {
+			if input.Repo == "" {
+				input.Repo = "."
+			}
+			cleanDir, err := github.ValidateGitDir(input.Repo)
+			if err == nil {
+				input.Repo = cleanDir
+			}
+		} else {
+			if input.Repo != "" && !strings.Contains(input.Repo, "/") {
+				if cleanDir, err := github.ValidateGitDir(input.Repo); err == nil {
+					input.Repo = cleanDir
+					input.SourceType = "local"
+				} else {
+					return ValidatedDates{}, errors.New("compulsory input 'repo' must be in 'owner/repo' format or a valid local git repository directory")
+				}
+			}
+		}
+		today := time.Now().In(loc).Format("2006-01-02")
+		if input.StartDate == "" {
+			input.StartDate = today
+		}
+		if input.EndDate == "" {
+			input.EndDate = today
+		}
+		return ValidatedDates{}, nil
+	}
+
 	if input.IsPathAnalysis() {
 		input.Path = strings.TrimSpace(input.Path)
 		if input.Path == "" {

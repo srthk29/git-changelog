@@ -22,9 +22,17 @@ type RepoCommitInput struct {
 	Filename      string `json:"filename,omitempty" jsonschema:"description=Optional filename when saving summary to file"`
 	OutputDir     string `json:"outputDir,omitempty" jsonschema:"description=Optional directory to save the summary file"`
 	Path          string `json:"path,omitempty" jsonschema:"description=File path, comma-separated files, or directory path for direct code analysis"`
+	EntryFile       string `json:"entryFile,omitempty" jsonschema:"description=Entry-point Go file for symbol-aware import tracing and architecture flow documentation"`
+	MaxDepth        int    `json:"maxDepth,omitempty" jsonschema:"description=Maximum transitive import depth (default 0 for unlimited)"`
+	IncludeSiblings bool   `json:"includeSiblings,omitempty" jsonschema:"description=Whether to include intra-package sibling files (default false for strict symbol matching)"`
 	CacheDir      string `json:"cacheDir,omitempty" jsonschema:"description=Optional directory to cache and audit GitHub API requests (defaults to .cache/github)"`
 	NoCache       bool   `json:"noCache,omitempty" jsonschema:"description=Whether to bypass reading from cache (always fetch fresh live responses while saving audits)"`
 	FailOnSecrets bool   `json:"failOnSecrets,omitempty" jsonschema:"description=Whether to abort workflow if sensitive API keys/secrets are detected"`
+}
+
+// IsFeatureTrace returns true if the input specifies symbol-aware transitive feature tracing.
+func (i RepoCommitInput) IsFeatureTrace() bool {
+	return strings.TrimSpace(i.EntryFile) != "" || strings.EqualFold(strings.TrimSpace(i.SourceType), "trace")
 }
 
 // IsPathAnalysis returns true if the input specifies direct file or directory code analysis.
@@ -53,6 +61,7 @@ type WorkflowOutput struct {
 	Timezone        string              `json:"timezone,omitempty"`
 	CommitCount     int                 `json:"commitCount"`
 	FileCount       int                 `json:"fileCount,omitempty"`
+	MatchedFiles    []string            `json:"matchedFiles,omitempty"`
 	SummaryType     string              `json:"summaryType"`
 	Summary         string              `json:"summary"`
 	SavedFilePath   string              `json:"savedFilePath,omitempty"`
