@@ -365,3 +365,75 @@ func BuildCommitSummaryMetadataHeader(input RepoCommitInput, commits []github.Co
 	builder.WriteString("\n---\n\n")
 	return builder.String()
 }
+
+// BuildFeatureFlowMetadataHeader constructs the Option A Markdown key-value metadata block
+// for symbol-aware feature flow analysis.
+func BuildFeatureFlowMetadataHeader(input RepoCommitInput, files []SourceFile, summaryMode string, leaksCount int, genMeta *GenerationMeta) string {
+	var builder strings.Builder
+	builder.WriteString("**Feature Flow Architecture Metadata**\n")
+
+	// 1. Date
+	builder.WriteString(fmt.Sprintf("- **Date:** %s\n", FormatDateWithTimezone(input.Timezone)))
+
+	// 2. LLM Model Name
+	builder.WriteString("- **LLM Model Name:** Gemini\n")
+
+	// 3. Thinking Tokens
+	thinkingTokens := 0
+	if genMeta != nil {
+		thinkingTokens = genMeta.ThoughtsTokens
+	}
+	builder.WriteString(fmt.Sprintf("- **Thinking Tokens:** %s\n", FormatThinkingTokens(thinkingTokens)))
+
+	// 4. Repository / Context
+	repoDisplay := input.Repo
+	if input.IsLocal() {
+		repoDisplay = fmt.Sprintf("%s (local)", input.Repo)
+	}
+	if repoDisplay == "" {
+		repoDisplay = "Local Workspace"
+	}
+	builder.WriteString(fmt.Sprintf("- **Repository:** %s\n", repoDisplay))
+
+	// 5. Branch
+	branchDisplay := input.Branch
+	if branchDisplay == "" {
+		branchDisplay = "default / HEAD"
+	}
+	builder.WriteString(fmt.Sprintf("- **Branch:** %s\n", branchDisplay))
+
+	// 6. Entry-Point File
+	builder.WriteString(fmt.Sprintf("- **Entry-Point File:** %s\n", input.EntryFile))
+
+	// 7. Total Connected Files & Size
+	var fileNames []string
+	var totalBytes int64
+	for _, f := range files {
+		fileNames = append(fileNames, filepath.Base(f.Path))
+		totalBytes += f.Size
+	}
+	builder.WriteString(fmt.Sprintf("- **Traced Files & Size:** %d file(s) (%s)\n", len(files), FormatBytes(totalBytes)))
+
+	// 8. File(s)
+	builder.WriteString(fmt.Sprintf("- **File(s):** %s\n", FormatFileNames(fileNames, 10)))
+
+	// 9. Summary Mode
+	modeStr := "Executive"
+	if strings.EqualFold(summaryMode, "detailed") || summaryMode == "2" {
+		modeStr = "Detailed"
+	}
+	builder.WriteString(fmt.Sprintf("- **Summary Mode:** %s\n", modeStr))
+
+	// 10. Security Scan
+	builder.WriteString(fmt.Sprintf("- **Security Scan:** %s\n", FormatSecurityScan(leaksCount)))
+
+	// 11. Git Context
+	gitDir := input.Repo
+	if !filepath.IsAbs(gitDir) {
+		gitDir = "."
+	}
+	builder.WriteString(fmt.Sprintf("- **Git Context:** %s\n", DetectGitContext(gitDir)))
+
+	builder.WriteString("\n---\n\n")
+	return builder.String()
+}

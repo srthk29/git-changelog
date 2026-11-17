@@ -262,3 +262,48 @@ func TestWorkflowHelpers_LocalPaths(t *testing.T) {
 		}
 	})
 }
+
+func TestGenerateFeatureFlowFilename(t *testing.T) {
+	fixedTime := time.Date(2026, time.November, 17, 15, 30, 45, 0, time.UTC)
+	filename := GenerateFeatureFlowFilename("cmd/api/order_handler.go", "detailed", fixedTime)
+	expected := "feature_flow_order_handler_detailed_2026-11-17_153045.md"
+	if filename != expected {
+		t.Errorf("expected %q, got %q", expected, filename)
+	}
+
+	shortFilename := GenerateFeatureFlowFilename("main.go", "short", fixedTime)
+	expectedShort := "feature_flow_main_short_2026-11-17_153045.md"
+	if shortFilename != expectedShort {
+		t.Errorf("expected %q, got %q", expectedShort, shortFilename)
+	}
+}
+
+func TestBuildFeatureFlowPrompt(t *testing.T) {
+	files := []SourceFile{
+		{Path: "cmd/api/handler.go", Content: "package main\nfunc Handle() {}", Size: 30},
+		{Path: "service/order.go", Content: "package service\nfunc Process() {}", Size: 35},
+	}
+	callGraph := map[string][]string{
+		"cmd/api/handler.go": {"service/order.go"},
+	}
+
+	prompt := BuildFeatureFlowPrompt("example/shop", "main", "cmd/api/handler.go", "github.com/example/shop", "detailed", callGraph, files)
+
+	requiredSections := []string{
+		"### TL;DR",
+		"### Plain English Overview",
+		"### End-to-End Execution Flow",
+		"```mermaid",
+		"### Layer-by-Layer Architectural Breakdown",
+		"### Error Handling & Reliability Strategy",
+		"### Implementation Highlights",
+		"### Resume Bullet Points (Senior Engineer Impact)",
+		"cmd/api/handler.go -> service/order.go",
+	}
+
+	for _, sec := range requiredSections {
+		if !strings.Contains(prompt, sec) {
+			t.Errorf("prompt missing required section: %q", sec)
+		}
+	}
+}

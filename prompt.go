@@ -423,3 +423,128 @@ Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" se
 Here are the source files:
 %s`, targetName, styleInstruction, builder.String())
 }
+
+// GenerateFeatureFlowFilename produces the standard markdown filename for feature flow analysis:
+// feature_flow_{entry_slug}_{summary_type}_{date}_{HHMMSS}.md.
+func GenerateFeatureFlowFilename(entryFile, summaryMode string, genTime ...time.Time) string {
+	mode := strings.ToLower(strings.TrimSpace(summaryMode))
+	if mode == "2" || strings.EqualFold(mode, "detailed") {
+		mode = "detailed"
+	} else {
+		mode = "short"
+	}
+
+	t := time.Now()
+	if len(genTime) > 0 && !genTime[0].IsZero() {
+		t = genTime[0]
+	}
+	timeSlug := t.Format("150405")
+	dateSlug := t.Format("2006-01-02")
+
+	base := filepath.Base(entryFile)
+	slug := strings.TrimSuffix(base, filepath.Ext(base))
+	slug = strings.ReplaceAll(slug, " ", "_")
+	if slug == "" {
+		slug = "feature"
+	}
+
+	return fmt.Sprintf("feature_flow_%s_%s_%s_%s.md", slug, mode, dateSlug, timeSlug)
+}
+
+// BuildFeatureFlowPrompt constructs the LLM prompt for analyzing an end-to-end feature trace starting from an entry file.
+// It mandates a holistic architectural breakdown, execution lifecycle with Mermaid diagram, and senior resume points.
+func BuildFeatureFlowPrompt(repo, branch, entryFile, modulePath, summaryMode string, callGraph map[string][]string, files []SourceFile) string {
+	var builder strings.Builder
+
+	repoDesc := repo
+	if branch != "" {
+		repoDesc = fmt.Sprintf("%s (branch: %s)", repo, branch)
+	}
+	fmt.Fprintf(&builder, "Feature Trace Target: %s\n", entryFile)
+	fmt.Fprintf(&builder, "Repository / Context: %s\n", repoDesc)
+	fmt.Fprintf(&builder, "Root Module: %s\n", modulePath)
+	fmt.Fprintf(&builder, "Total Connected Source Files in Slice: %d\n\n", len(files))
+
+	if len(callGraph) > 0 {
+		builder.WriteString("=== Dependency Call Graph ===\n")
+		for caller, callees := range callGraph {
+			if len(callees) > 0 {
+				fmt.Fprintf(&builder, "- %s -> %s\n", caller, strings.Join(callees, ", "))
+			}
+		}
+		builder.WriteString("\n")
+	}
+
+	for i, f := range files {
+		fmt.Fprintf(&builder, "=== Source File #%d: %s (%d bytes) ===\n", i+1, f.Path, f.Size)
+		builder.WriteString("```go\n")
+		builder.WriteString(f.Content)
+		if !strings.HasSuffix(f.Content, "\n") {
+			builder.WriteString("\n")
+		}
+		builder.WriteString("```\n\n")
+	}
+
+	var styleInstruction string
+	if summaryMode == "detailed" {
+		styleInstruction = fmt.Sprintf(`Provide a comprehensive, senior staff architect-level technical explanation and end-to-end feature documentation of %s based strictly on the provided file slice.
+Strictly adhere to the following 7 structural requirements:
+
+1. TL;DR (Top Section - Required):
+   - Begin immediately at the very top with a "### TL;DR" section.
+   - Provide exactly 3 to 4 concise, high-impact bullet points summarizing what this feature does, its architectural slice, technology stack, and primary design pattern at a glance.
+
+2. Plain English Overview (Required):
+   - Immediately follow with a section titled: "### Plain English Overview".
+   - Provide 3 to 5 clear bullet points explaining what this feature does in plain English.
+   - Clarify the business and functional purpose for non-technical stakeholders (product managers, clients, or executives) without technical jargon.
+
+3. End-to-End Execution Flow & Call Graph (Required):
+   - Section titled: "### End-to-End Execution Flow".
+   - Provide a sequential, step-by-step walkthrough of the entire lifecycle starting from the entry point (%s) down to the leaf functions, database repositories, or external clients.
+   - MANDATORY MERMAID DIAGRAM: Include a valid, formatted Mermaid sequence diagram or flowchart (using `+"```mermaid"+` code block) visualizing component interactions, request/data flow, and dependency relationships.
+
+4. Layer-by-Layer Architectural Breakdown (Required):
+   - Section titled: "### Layer-by-Layer Architectural Breakdown".
+   - Break down each layer represented in the traced slice:
+     * **Entry / Transport Layer**: Handler, CLI entry, or API endpoint; request parsing, parameter extraction, validation.
+     * **Domain / Business Logic Layer**: Core services, business rules, calculations, and domain orchestrations.
+     * **Data / Persistence & External Client Layer**: Repositories, database interactions, third-party clients, caching, or message brokers.
+     * **Core Data Models & State Transitions**: Key structs, DTOs, interfaces, and state changes.
+
+5. Error Handling, Reliability & Concurrency (Required):
+   - Section titled: "### Error Handling & Reliability Strategy".
+   - Detail how errors are wrapped, propagated, and surfaced across layers.
+   - Explain concurrency safety, goroutines, mutexes, timeouts, context propagation, and failure recovery.
+
+6. Implementation Highlights & Code Snippets (Required):
+   - Section titled: "### Implementation Highlights".
+   - MANDATORY CODE SNIPPETS: For each core layer, you MUST include representative code snippets (in formatted markdown code blocks like `+"`go`"+`) illustrating key structs, interfaces, algorithms, or execution flows directly from the analyzed files.
+
+7. Resume Bullet Points for Senior Engineers (Bottom Section - Required):
+   - Conclude with a dedicated section at the very bottom titled: "### Resume Bullet Points (Senior Engineer Impact)".
+   - Provide 3 to 5 high-impact bullet points that an engineer can directly add to their resume for implementing or architecting this feature.
+   - Strictly adhere to modern FAANG / Tier-1 engineering resume and ATS standards:
+     * Structure & Scannability: Each bullet point MUST begin with a bolded action verb and core capability/domain hook, following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]"):
+       `+"`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`"+`
+     * Anti-Hallucination for Metrics: Ground all metrics strictly in verifiable facts from the analyzed code (e.g., API contracts established, lines refactored, architectural isolation achieved). Avoid fabricating synthetic percentages or latency numbers.
+     * Senior/Staff Competencies: Emphasize technical leadership, architectural decisions, system reliability, maintainability, scalability, and clean abstractions.
+     * Technical Keyword Density: Explicitly embed specific Go primitives, interfaces, concurrency constructs, and design patterns used.
+     * Power Action Verbs: Use strong senior engineering verbs (e.g. "Architected", "Spearheaded", "Engineered", "Designed", "Hardened", "Decoupled", "Orchestrated", "Standardized", "Pioneered", "Automated", "Optimized", "Refactored").`, entryFile, entryFile)
+	} else {
+		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive architectural summary of %s (3-5 bullet points) capturing what this feature does, its primary modules, and core architectural responsibilities without low-level code clutter.
+Include a dedicated "### Plain English Overview" section with 3-5 bullet points explaining the feature in plain English for non-technical stakeholders.
+Include a concise Mermaid flowchart or sequence diagram showing the component flow from %s.
+Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing 2-3 high-impact bullet points adhering to modern FAANG / Tier-1 engineering resume and ATS standards:
+- Each bullet MUST begin with a bolded hook following the Google X-Y-Z formula: `+"`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`"+`
+- Ground metrics strictly in verifiable facts from the analyzed code.
+- Emphasize architectural decisions and concrete technologies/patterns used.`, entryFile, entryFile)
+	}
+
+	return fmt.Sprintf(`You are a senior staff engineer and software architect explaining an end-to-end Go feature implementation starting from %s.
+
+%s
+
+Here is the holistic slice of source code files:
+%s`, entryFile, styleInstruction, builder.String())
+}

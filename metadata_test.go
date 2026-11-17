@@ -166,3 +166,42 @@ func TestBuildCommitSummaryMetadataHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildFeatureFlowMetadataHeader(t *testing.T) {
+	input := RepoCommitInput{
+		Repo:        "example/shop",
+		Branch:      "main",
+		EntryFile:   "cmd/api/handler.go",
+		Timezone:    "UTC",
+		SummaryMode: "detailed",
+	}
+	files := []SourceFile{
+		{Path: "cmd/api/handler.go", Content: "package main", Size: 12},
+		{Path: "service/order.go", Content: "package service", Size: 15},
+	}
+	genMeta := &GenerationMeta{
+		ThoughtsTokens: 350,
+	}
+
+	header := BuildFeatureFlowMetadataHeader(input, files, "detailed", 0, genMeta)
+
+	requiredFields := []string{
+		"**Feature Flow Architecture Metadata**",
+		"- **Date:**",
+		"- **LLM Model Name:** Gemini",
+		"- **Thinking Tokens:** 350 tokens",
+		"- **Repository:** example/shop",
+		"- **Branch:** main",
+		"- **Entry-Point File:** cmd/api/handler.go",
+		"- **Traced Files & Size:** 2 file(s)",
+		"- **Summary Mode:** Detailed",
+		"- **Security Scan:** Clean (0 secrets detected)",
+		"---",
+	}
+
+	for _, field := range requiredFields {
+		if !strings.Contains(header, field) {
+			t.Errorf("header missing required field: %q\nFull Header:\n%s", field, header)
+		}
+	}
+}
