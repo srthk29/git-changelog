@@ -62,6 +62,22 @@ func TestResolvePreferences(t *testing.T) {
 		}
 	})
 
+	t.Run("programmatic input feature trace", func(t *testing.T) {
+		input := RepoCommitInput{
+			Repo:        "owner/repo",
+			EntryFile:   "cmd/api/handler.go",
+			SummaryMode: "detailed",
+			WriteToFile: true,
+		}
+		prefs, err := ResolvePreferences(ctx, input, 3, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !strings.HasPrefix(prefs.Filename, "feature_flow_handler_detailed_") || !strings.HasSuffix(prefs.Filename, ".md") {
+			t.Errorf("expected filename matching 'feature_flow_handler_detailed_*.md', got %q", prefs.Filename)
+		}
+	})
+
 	t.Run("programmatic input with custom filename", func(t *testing.T) {
 		input := RepoCommitInput{
 			Repo:        "owner/repo",

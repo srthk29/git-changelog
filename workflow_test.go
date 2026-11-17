@@ -888,3 +888,163 @@ func (r *testReporter) Success(msg string) { r.onCall("Success", msg) }
 func (r *testReporter) Fail(msg string)    { r.onCall("Fail", msg) }
 func (r *testReporter) Stop()              { r.onCall("Stop", "") }
 
+
+func TestDefineSummarizeCommitsFlow_FeatureTrace(t *testing.T) {
+	tempDir := t.TempDir()
+
+	goMod := `module example.com/testflow
+
+go 1.22
+`
+	mainGo := `package main
+
+import "example.com/testflow/service"
+
+func main() {
+	service.DoWork()
+}
+`
+	serviceGo := `package service
+
+func DoWork() {}
+`
+	if err := os.WriteFile(filepath.Join(tempDir, "go.mod"), []byte(goMod), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "main.go"), []byte(mainGo), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(tempDir, "service"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "service", "service.go"), []byte(serviceGo), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	var capturedPrompt string
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		capturedPrompt = prompt
+		return "Generated feature architecture flow summary", nil
+	}
+
+	var writtenContent string
+	mockWriter := func(filename string, data []byte, perm os.FileMode) error {
+		writtenContent = string(data)
+		return nil
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, &mockGithubRepository{},
+		WithSummaryGenerator(mockGenerator),
+		WithFileWriter(mockWriter),
+	)
+
+	out, err := flow.Run(ctx, RepoCommitInput{
+		Repo:        tempDir,
+		SourceType:  "local",
+		EntryFile:   "main.go",
+		SummaryMode: "detailed",
+		WriteToFile: true,
+		OutputDir:   tempDir,
+	})
+	if err != nil {
+		t.Fatalf("flow.Run failed: %v", err)
+	}
+
+	if !out.IsFileAnalysis {
+		t.Errorf("expected out.IsFileAnalysis = true")
+	}
+	if out.FileCount != 2 {
+		t.Errorf("expected 2 files, got %d", out.FileCount)
+	}
+	if len(out.MatchedFiles) != 2 {
+		t.Errorf("expected 2 MatchedFiles, got %d", len(out.MatchedFiles))
+	}
+	if !strings.Contains(capturedPrompt, "Feature Trace Target: main.go") {
+		t.Errorf("expected prompt to contain Feature Trace Target")
+	}
+	if !strings.Contains(capturedPrompt, "```mermaid") {
+		t.Errorf("expected prompt to mandate Mermaid diagram")
+	}
+	if !strings.Contains(out.Summary, "**Feature Flow Architecture Metadata**") {
+		t.Errorf("expected summary to contain Feature Flow Architecture Metadata header")
+	}
+	if !strings.HasPrefix(filepath.Base(out.SavedFilePath), "feature_flow_main_detailed_") {
+		t.Errorf("expected SavedFilePath prefix 'feature_flow_main_detailed_', got %s", filepath.Base(out.SavedFilePath))
+	}
+	if writtenContent == "" {
+		t.Errorf("expected writtenContent to not be empty")
+	}
+}
+
+func TestDefineSummarizeCommitsFlow_FeatureTrace_WithInteractivePrompter(t *testing.T) {
+	tempDir := t.TempDir()
+
+	goMod := `module example.com/prompterflow
+go 1.22
+`
+	entryGo := `package main
+func main() {}
+`
+	if err := os.WriteFile(filepath.Join(tempDir, "go.mod"), []byte(goMod), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "main.go"), []byte(entryGo), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		return "Generated summary from prompter", nil
+	}
+
+	var writtenFilename string
+	var writtenData string
+	mockWriter := func(filename string, data []byte, perm os.FileMode) error {
+		writtenFilename = filename
+		writtenData = string(data)
+		return nil
+	}
+
+	mockPrompter := func(repo, branch, startDate, endDate string, fileCount int) (UserPreferences, error) {
+		return UserPreferences{
+			SummaryMode: "detailed",
+			WriteToFile: true,
+			Filename:    "custom_feature_report.md",
+			OutputDir:   tempDir,
+		}, nil
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, &mockGithubRepository{},
+		WithSummaryGenerator(mockGenerator),
+		WithFileWriter(mockWriter),
+		WithFeaturePreferencePrompter(mockPrompter),
+	)
+
+	// In interactive mode, SummaryMode and WriteToFile are empty / false initially
+	out, err := flow.Run(ctx, RepoCommitInput{
+		Repo:        tempDir,
+		SourceType:  "local",
+		EntryFile:   "main.go",
+		SummaryMode: "",
+		WriteToFile: false,
+	})
+	if err != nil {
+		t.Fatalf("flow.Run failed: %v", err)
+	}
+
+	expectedSavedPath := filepath.Join(tempDir, "custom_feature_report.md")
+	if out.SavedFilePath != expectedSavedPath {
+		t.Errorf("expected out.SavedFilePath = %q, got %q", expectedSavedPath, out.SavedFilePath)
+	}
+	if writtenFilename != expectedSavedPath {
+		t.Errorf("expected writtenFilename = %q, got %q", expectedSavedPath, writtenFilename)
+	}
+	if !strings.Contains(writtenData, "Generated summary from prompter") {
+		t.Errorf("writtenData missing expected summary")
+	}
+}

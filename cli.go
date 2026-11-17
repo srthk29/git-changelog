@@ -56,12 +56,20 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 		filename := input.Filename
 		targetKey := input.Repo
 		branchKey := input.Branch
-		if input.IsPathAnalysis() {
+		if input.IsFeatureTrace() {
+			targetKey = input.Repo
+			if targetKey == "" {
+				targetKey = "."
+			}
+			branchKey = filepath.Base(input.EntryFile)
+		} else if input.IsPathAnalysis() {
 			targetKey = input.Path
 			branchKey = filepath.Base(input.Path)
 		}
 		if input.WriteToFile && filename == "" {
-			if input.IsPathAnalysis() {
+			if input.IsFeatureTrace() {
+				filename = GenerateFeatureFlowFilename(input.EntryFile, mode)
+			} else if input.IsPathAnalysis() {
 				filename = GenerateAnalysisSummaryFilename(mode, branchKey, input.StartDate)
 			} else {
 				filename = GenerateCommitSummaryFilename(mode, branchKey, input.StartDate, input.EndDate)
@@ -69,7 +77,13 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 		}
 		outputDir := input.OutputDir
 		if input.WriteToFile && outputDir == "" {
-			if input.IsPathAnalysis() {
+			if input.IsFeatureTrace() {
+				if strings.Contains(targetKey, "/") && !filepath.IsAbs(targetKey) && !strings.HasPrefix(targetKey, ".") {
+					outputDir = filepath.Join(DefaultSummaryOutputDir(targetKey), "analysis")
+				} else {
+					outputDir = DefaultAnalysisOutputDir(targetKey)
+				}
+			} else if input.IsPathAnalysis() {
 				outputDir = DefaultAnalysisOutputDir(targetKey)
 			} else {
 				outputDir = DefaultSummaryOutputDir(targetKey)
@@ -84,7 +98,9 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 	}
 
 	if prompter == nil {
-		if input.IsPathAnalysis() {
+		if input.IsFeatureTrace() {
+			prompter = DefaultCLIFeatureFlowPrompter
+		} else if input.IsPathAnalysis() {
 			prompter = DefaultCLIPathAnalysisPrompter
 		} else {
 			prompter = DefaultCLISummaryPrompter
@@ -92,7 +108,10 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 	}
 	targetKey := input.Repo
 	branchKey := input.Branch
-	if input.IsPathAnalysis() {
+	if input.IsFeatureTrace() {
+		targetKey = input.EntryFile
+		branchKey = filepath.Base(input.EntryFile)
+	} else if input.IsPathAnalysis() {
 		targetKey = input.Path
 		branchKey = filepath.Base(input.Path)
 	}
@@ -106,13 +125,53 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 	if input.OutputDir != "" {
 		prefs.OutputDir = input.OutputDir
 	} else if prefs.WriteToFile && prefs.OutputDir == "" {
-		if input.IsPathAnalysis() {
+		if input.IsFeatureTrace() {
+			if strings.Contains(targetKey, "/") && !filepath.IsAbs(targetKey) && !strings.HasPrefix(targetKey, ".") {
+				prefs.OutputDir = filepath.Join(DefaultSummaryOutputDir(targetKey), "analysis")
+			} else {
+				prefs.OutputDir = DefaultAnalysisOutputDir(targetKey)
+			}
+		} else if input.IsPathAnalysis() {
 			prefs.OutputDir = DefaultAnalysisOutputDir(targetKey)
 		} else {
 			prefs.OutputDir = DefaultSummaryOutputDir(targetKey)
 		}
 	}
 	return prefs, nil
+}
+
+// DefaultCLIFeatureFlowPrompter interactively prompts the user for preferences during end-to-end feature trace.
+func DefaultCLIFeatureFlowPrompter(entryFile, branch, startDate, endDate string, fileCount int) (UserPreferences, error) {
+	reader := bufio.NewReader(os.Stdin)
+
+	fmt.Printf("\nTraced %d connected file(s) for feature starting at %s. How would you like the analysis?\n", fileCount, entryFile)
+	fmt.Print("Choose [1] Detailed architecture breakdown (with TLDR, lifecycle, Mermaid diagram, and resume points) or [2] Executive summary (default 1): ")
+	modeChoice, _ := reader.ReadString('\n')
+	modeChoice = strings.TrimSpace(modeChoice)
+
+	mode := "detailed"
+	if modeChoice == "2" || strings.EqualFold(modeChoice, "short") {
+		mode = "short"
+	}
+
+	fmt.Print("Write architecture analysis to a markdown file? (y/N): ")
+	fileChoice, _ := reader.ReadString('\n')
+	fileChoice = strings.TrimSpace(strings.ToLower(fileChoice))
+
+	writeToFile := fileChoice == "y" || fileChoice == "yes"
+	var filename string
+	var outputDir string
+	if writeToFile {
+		filename = GenerateFeatureFlowFilename(entryFile, mode)
+		outputDir = DefaultAnalysisOutputDir(entryFile)
+	}
+
+	return UserPreferences{
+		SummaryMode: mode,
+		WriteToFile: writeToFile,
+		Filename:    filename,
+		OutputDir:   outputDir,
+	}, nil
 }
 
 // DefaultCLIPathAnalysisPrompter interactively prompts the user for preferences during direct file/directory analysis.
@@ -210,6 +269,9 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	writeFlag := flag.Bool("write", false, "Whether to write summary to a markdown file")
 	fileFlag := flag.String("file", "", "Optional filename when saving summary to file")
 	pathFlag := flag.String("path", "", "File path, comma-separated files, or directory path for direct code analysis")
+	entryFlag := flag.String("entry", "", "Entry-point Go file for symbol-aware transitive import tracing (e.g. cmd/api/handler.go)")
+	depthFlag := flag.Int("depth", 0, "Maximum transitive import depth (default 0 for unlimited)")
+	siblingsFlag := flag.Bool("siblings", false, "Include intra-package sibling files during feature trace (default false for strict symbol matching)")
 	outDirFlag := flag.String("out-dir", "", "Directory to save the summary file (defaults to report/{year}/{month}/{user}/{repo})")
 	cacheDirFlag := flag.String("cache-dir", "", "Directory to cache and audit GitHub API requests (defaults to .cache/github)")
 	noCacheFlag := flag.Bool("no-cache", false, "Bypass reading from cache (always fetch fresh live responses while saving audits)")
@@ -236,13 +298,51 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	}
 	noCache := *noCacheFlag
 
+	// If entry-point file is provided, run symbol-aware feature trace directly without prompts
+	if entryVal := strings.TrimSpace(*entryFlag); entryVal != "" {
+		if expanded, err := ExpandPath(entryVal); err == nil {
+			entryVal = expanded
+		}
+		mode := strings.TrimSpace(*modeFlag)
+		if mode == "" && *writeFlag {
+			mode = "detailed"
+		}
+		sourceType := strings.TrimSpace(*sourceFlag)
+		repoVal := strings.TrimSpace(*repoFlag)
+		if sourceType == "" {
+			if repoVal == "" || strings.HasPrefix(repoVal, "/") || strings.HasPrefix(repoVal, ".") || strings.HasPrefix(repoVal, "~") {
+				sourceType = "local"
+				if repoVal == "" {
+					repoVal = "."
+				}
+			} else {
+				sourceType = "remote"
+			}
+		}
+		return RepoCommitInput{
+			Repo:            repoVal,
+			SourceType:      sourceType,
+			Branch:          strings.TrimSpace(*branchFlag),
+			EntryFile:       entryVal,
+			MaxDepth:        *depthFlag,
+			IncludeSiblings: *siblingsFlag,
+			SummaryMode:     mode,
+			WriteToFile:     *writeFlag,
+			Filename:        fileVal,
+			OutputDir:       outDir,
+			CacheDir:        cacheDir,
+			NoCache:         noCache,
+			FailOnSecrets:   *failOnSecretsFlag,
+		}
+	}
+
 	// If direct file or directory path is provided, run directly without interactive prompts
 	if pathVal := strings.TrimSpace(*pathFlag); pathVal != "" {
 		if expanded, err := ExpandPath(pathVal); err == nil {
 			pathVal = expanded
 		}
 		mode := strings.TrimSpace(*modeFlag)
-		if mode == "" {
+		if mode == "" && *writeFlag {
 			mode = "detailed"
 		}
 		return RepoCommitInput{
@@ -294,7 +394,47 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	fmt.Println("  [2] GitHub REST API (http) [uses GITHUB_TOKEN]")
 	fmt.Println("  [3] Local Git repository (commit history)")
 	fmt.Println("  [4] Direct File(s) / Directory analysis")
+	fmt.Println("  [5] End-to-End Feature Trace from Go Entry File")
 	sourceChoice := readLine(reader, "Choose option (default 1): ")
+
+	if sourceChoice == "5" || strings.EqualFold(sourceChoice, "trace") {
+		locChoice := readLine(reader, "Repository location: [1] Local repository [2] Remote GitHub repository (default 1): ")
+		var repoInput string
+		var sourceType string
+		var branchInput string
+		if locChoice == "2" || strings.EqualFold(locChoice, "remote") || strings.EqualFold(locChoice, "http") {
+			sourceType = "remote"
+			repoInput = promptNonEmpty(reader, "Enter GitHub repository (owner/repo) [required]: ", "Repository cannot be empty.")
+			branchInput = readLine(reader, "Enter branch name (leave blank for default / current HEAD): ")
+		} else {
+			sourceType = "local"
+			inputPath := readLine(reader, "Enter local repository directory path (default .): ")
+			if inputPath == "" {
+				inputPath = "."
+			}
+			cleanPath, err := github.ValidateGitDir(inputPath)
+			if err != nil {
+				cleanPath = inputPath
+			}
+			repoInput = cleanPath
+		}
+		entryInput := promptNonEmpty(reader, "Enter entry-point Go file path [required, e.g. cmd/api/handler.go]: ", "Entry file cannot be empty.")
+		return RepoCommitInput{
+			Repo:          repoInput,
+			SourceType:    sourceType,
+			Branch:        branchInput,
+			EntryFile:       entryInput,
+			MaxDepth:        *depthFlag,
+			IncludeSiblings: *siblingsFlag,
+			SummaryMode:     strings.TrimSpace(*modeFlag),
+			WriteToFile:   *writeFlag,
+			Filename:      fileVal,
+			OutputDir:     outDir,
+			CacheDir:      cacheDir,
+			NoCache:       noCache,
+			FailOnSecrets: *failOnSecretsFlag,
+		}
+	}
 
 	if sourceChoice == "4" || strings.EqualFold(sourceChoice, "files") || strings.EqualFold(sourceChoice, "path") {
 		pathInput := promptNonEmpty(reader, "Enter file path, comma-separated files, or directory path [required]: ", "Path cannot be empty. Please enter a valid file or directory path.")
@@ -408,6 +548,12 @@ func PrintWorkflowResult(result WorkflowOutput) {
 	}
 	fmt.Println(result.Summary)
 	fmt.Println("===================================================")
+	if len(result.MatchedFiles) > 0 {
+		fmt.Printf("\n📁 Matched Source Files (%d):\n", len(result.MatchedFiles))
+		for i, f := range result.MatchedFiles {
+			fmt.Printf("   %d. %s\n", i+1, f)
+		}
+	}
 	if result.SavedFilePath != "" {
 		if result.IsFileAnalysis {
 			fmt.Printf("\nAnalysis successfully written to: %s\n", result.SavedFilePath)

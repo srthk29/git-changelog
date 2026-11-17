@@ -9,6 +9,7 @@ import (
 
 	"github.com/srthk29/git-changelog/github"
 	"github.com/srthk29/git-changelog/scanner"
+	"github.com/srthk29/git-changelog/tracer"
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/core"
@@ -28,14 +29,15 @@ type FileWriter func(filename string, data []byte, perm os.FileMode) error
 
 // FlowConfig holds injectable workflow components and options.
 type FlowConfig struct {
-	Prompter     PreferencePrompter
-	PathPrompter PreferencePrompter
-	Generator    SummaryGenerator
-	Writer       FileWriter
-	LocalRepo    github.Repository
-	GHRepo       github.Repository
-	Scanner      scanner.SecretScanner
-	Progress     ProgressReporter
+	Prompter        PreferencePrompter
+	PathPrompter    PreferencePrompter
+	FeaturePrompter PreferencePrompter
+	Generator       SummaryGenerator
+	Writer          FileWriter
+	LocalRepo       github.Repository
+	GHRepo          github.Repository
+	Scanner         scanner.SecretScanner
+	Progress        ProgressReporter
 }
 
 // FlowOption configures a FlowConfig for DefineSummarizeCommitsFlow.
@@ -52,6 +54,13 @@ func WithPreferencePrompter(p PreferencePrompter) FlowOption {
 func WithPathPreferencePrompter(p PreferencePrompter) FlowOption {
 	return func(cfg *FlowConfig) {
 		cfg.PathPrompter = p
+	}
+}
+
+// WithFeaturePreferencePrompter configures a custom prompter for feature flow interactive preferences.
+func WithFeaturePreferencePrompter(p PreferencePrompter) FlowOption {
+	return func(cfg *FlowConfig) {
+		cfg.FeaturePrompter = p
 	}
 }
 
@@ -102,14 +111,15 @@ func WithProgressReporter(p ProgressReporter) FlowOption {
 // Go dependency injection and effortless testing across remote and local repository workflows.
 func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts ...FlowOption) *core.Flow[RepoCommitInput, WorkflowOutput, struct{}] {
 	cfg := FlowConfig{
-		Prompter:     DefaultCLISummaryPrompter,
-		PathPrompter: DefaultCLIPathAnalysisPrompter,
-		Generator:    DefaultSummaryGenerator,
-		Writer:       os.WriteFile,
-		LocalRepo:    github.NewLocalRepository(),
-		GHRepo:       github.NewGHCLIRepository(),
-		Scanner:      scanner.NewDefaultScanner(),
-		Progress:     NoopProgressReporter{},
+		Prompter:        DefaultCLISummaryPrompter,
+		PathPrompter:    DefaultCLIPathAnalysisPrompter,
+		FeaturePrompter: DefaultCLIFeatureFlowPrompter,
+		Generator:       DefaultSummaryGenerator,
+		Writer:          os.WriteFile,
+		LocalRepo:       github.NewLocalRepository(),
+		GHRepo:          github.NewGHCLIRepository(),
+		Scanner:         scanner.NewDefaultScanner(),
+		Progress:        NoopProgressReporter{},
 	}
 	for _, opt := range opts {
 		opt(&cfg)
@@ -124,6 +134,10 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 			dates, err := ValidateAndNormalizeInput(&input)
 			if err != nil {
 				return WorkflowOutput{}, err
+			}
+
+			if input.IsFeatureTrace() {
+				return runFeatureTraceFlow(ctx, g, cfg, repo, input)
 			}
 
 			if input.IsPathAnalysis() {
@@ -448,6 +462,212 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 		EndDate:         input.EndDate,
 		CommitCount:     len(sanitizedFiles),
 		FileCount:       len(sanitizedFiles),
+		SummaryType:     prefs.SummaryMode,
+		Summary:         summaryText,
+		SavedFilePath:   savedPath,
+		SecretsDetected: scanResult.TotalLeaks,
+		SecurityAudit:   scanResult.Audits,
+		IsFileAnalysis:  true,
+	}, nil
+}
+
+// runFeatureTraceFlow executes symbol-aware transitive import tracing starting from an entry file.
+func runFeatureTraceFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, repo github.Repository, input RepoCommitInput) (WorkflowOutput, error) {
+	// --- STEP 1: Initialize Reader (Local or Remote) ---
+	var reader tracer.FileReader
+	if input.IsLocal() {
+		localDir := input.Repo
+		if strings.TrimSpace(localDir) == "" {
+			localDir = "."
+		}
+		lr, err := tracer.NewLocalFileReader(localDir)
+		if err != nil {
+			return WorkflowOutput{}, fmt.Errorf("failed to open local repository: %w", err)
+		}
+		reader = lr
+	} else {
+		httpRepo, ok := repo.(*github.HTTPRepository)
+		if !ok || httpRepo == nil {
+			httpRepo = github.NewHTTPRepository()
+		}
+		reader = github.NewTreeReader(httpRepo, input.Repo, input.Branch)
+	}
+
+	// --- STEP 2: Trace Dependencies (Traced Sub-step) ---
+	cfg.Progress.Start(fmt.Sprintf("Tracing end-to-end dependencies from %s...", input.EntryFile))
+	traceRes, err := genkit.Run(ctx, "traceSourceFiles", func() (*tracer.TraceResult, error) {
+		tr := tracer.NewTracer(reader, tracer.Config{
+			MaxDepth:        input.MaxDepth,
+			MaxBytes:        DefaultMaxTextBytes,
+			IncludeSiblings: input.IncludeSiblings,
+		})
+		return tr.Trace(ctx, input.EntryFile)
+	})
+	if err != nil {
+		cfg.Progress.Fail(fmt.Sprintf("Failed to trace dependencies: %v", err))
+		return WorkflowOutput{}, err
+	}
+
+	files := make([]SourceFile, len(traceRes.Files))
+	matchedFilePaths := make([]string, len(traceRes.Files))
+	for i, tf := range traceRes.Files {
+		files[i] = SourceFile{
+			Path:    tf.Path,
+			Content: tf.Content,
+			Size:    tf.Size,
+		}
+		matchedFilePaths[i] = tf.Path
+	}
+	cfg.Progress.Success(fmt.Sprintf("Traced %d connected source file(s) across module %s (%s)",
+		len(files), traceRes.ModulePath, FormatBytes(traceRes.TotalBytes)))
+
+	// Log matched files for debugging
+	fmt.Printf("\n📁 Matched Source Files (%d):\n", len(traceRes.Files))
+	for i, tf := range traceRes.Files {
+		if tf.Depth == 0 {
+			fmt.Printf("   [%d] %s (entry point, %s)\n", i+1, tf.Path, FormatBytes(tf.Size))
+		} else if len(tf.UsedSymbols) > 0 {
+			fmt.Printf("   [%d] %s (depth %d, %s) -> matched symbols: [%s]\n",
+				i+1, tf.Path, tf.Depth, FormatBytes(tf.Size), strings.Join(tf.UsedSymbols, ", "))
+		} else {
+			fmt.Printf("   [%d] %s (depth %d, %s)\n", i+1, tf.Path, tf.Depth, FormatBytes(tf.Size))
+		}
+	}
+	if len(traceRes.SkippedFiles) > 0 {
+		fmt.Printf("   ⊘ Pruned/Skipped (%d): %s\n", len(traceRes.SkippedFiles), strings.Join(traceRes.SkippedFiles, ", "))
+	}
+	fmt.Println()
+
+	// --- STEP 3: Resolve User Preferences ---
+	prefs, err := genkit.Run(ctx, "promptUserPreferences", func() (UserPreferences, error) {
+		prompter := cfg.FeaturePrompter
+		if prompter == nil {
+			prompter = DefaultCLIFeatureFlowPrompter
+		}
+		return ResolvePreferences(ctx, input, len(files), prompter)
+	})
+	if err != nil {
+		return WorkflowOutput{}, err
+	}
+
+	// --- STEP 4: Secret Scanning ---
+	cfg.Progress.Start("Scanning traced source files for sensitive secrets...")
+	vetted, err := genkit.Run(ctx, "vetAndSanitizeSecrets", func() (VettedSourceFiles, error) {
+		changes := make([]github.FileChange, len(files))
+		for i, f := range files {
+			lines := strings.Split(f.Content, "\n")
+			var patchBuilder strings.Builder
+			fmt.Fprintf(&patchBuilder, "@@ -0,0 +1,%d @@\n", len(lines))
+			for _, line := range lines {
+				patchBuilder.WriteString("+")
+				patchBuilder.WriteString(line)
+				patchBuilder.WriteString("\n")
+			}
+			changes[i] = github.FileChange{
+				Filename: f.Path,
+				Patch:    patchBuilder.String(),
+			}
+		}
+		dummyCommit := github.CommitDetail{
+			SHA:     "trace",
+			Message: fmt.Sprintf("Feature trace analysis for %s", input.EntryFile),
+			Files:   changes,
+		}
+		_, res, scanErr := cfg.Scanner.ScanAndSanitize(ctx, []github.CommitDetail{dummyCommit})
+		if scanErr != nil {
+			return VettedSourceFiles{}, fmt.Errorf("secret scanning failed: %w", scanErr)
+		}
+		if res.TotalLeaks > 0 && input.FailOnSecrets {
+			return VettedSourceFiles{Scan: res}, fmt.Errorf("secret scanning failed: %d sensitive API key(s)/secret(s) detected in source files", res.TotalLeaks)
+		}
+
+		sanitizedFiles := make([]SourceFile, len(files))
+		for i, f := range files {
+			sanitizedContent := f.Content
+			if len(res.Leaks) > 0 {
+				sanitizedContent = scanner.RedactText(f.Content, res.Leaks)
+			}
+			sanitizedFiles[i] = SourceFile{
+				Path:    f.Path,
+				Content: sanitizedContent,
+				Size:    int64(len(sanitizedContent)),
+			}
+		}
+		return VettedSourceFiles{Files: sanitizedFiles, Scan: res}, nil
+	})
+	if err != nil {
+		cfg.Progress.Fail(fmt.Sprintf("Secret scanning error: %v", err))
+		return WorkflowOutput{}, err
+	}
+	sanitizedFiles := vetted.Files
+	scanResult := vetted.Scan
+	if scanResult.TotalLeaks > 0 {
+		cfg.Progress.Success(fmt.Sprintf("Security audit completed (%d secret(s) detected and redacted)", scanResult.TotalLeaks))
+	} else {
+		cfg.Progress.Success("Security audit completed (no secrets detected)")
+	}
+
+	// --- STEP 5: Generate Feature Flow Analysis ---
+	if prefs.SummaryMode == "short" {
+		cfg.Progress.Start("Generating executive architecture summary with Gemini...")
+	} else {
+		cfg.Progress.Start("Generating end-to-end architecture breakdown and Mermaid diagram with Gemini...")
+	}
+	prompt := BuildFeatureFlowPrompt(input.Repo, input.Branch, input.EntryFile, traceRes.ModulePath, prefs.SummaryMode, traceRes.CallGraph, sanitizedFiles)
+	genMeta := &GenerationMeta{}
+	callCtx := ContextWithGenMeta(ctx, genMeta)
+
+	rawSummary, err := genkit.Run(ctx, "generateSummaryText", func() (string, error) {
+		return cfg.Generator(callCtx, g, prompt)
+	})
+	if err != nil {
+		cfg.Progress.Fail(fmt.Sprintf("Analysis generation failed: %v", err))
+		return WorkflowOutput{}, err
+	}
+	cfg.Progress.Success("Architecture analysis generated successfully")
+
+	header := BuildFeatureFlowMetadataHeader(input, sanitizedFiles, prefs.SummaryMode, scanResult.TotalLeaks, genMeta)
+	summaryText := header + rawSummary
+
+	// --- STEP 6: Optionally Write to File ---
+	var savedPath string
+	if prefs.WriteToFile {
+		cfg.Progress.Start("Writing architecture analysis to file...")
+		savedPath, err = genkit.Run(ctx, "writeSummaryToFile", func() (string, error) {
+			targetPath := prefs.Filename
+			if targetPath == "" {
+				targetPath = GenerateFeatureFlowFilename(input.EntryFile, prefs.SummaryMode)
+			}
+			if prefs.OutputDir != "" && !filepath.IsAbs(targetPath) {
+				targetPath = filepath.Join(prefs.OutputDir, targetPath)
+			}
+			targetPath = ResolveUniqueFilePath(targetPath)
+			targetDir := filepath.Dir(targetPath)
+			if targetDir != "" && targetDir != "." {
+				if err := os.MkdirAll(targetDir, 0755); err != nil {
+					return "", fmt.Errorf("failed to create output directory %s: %w", targetDir, err)
+				}
+			}
+			if err := cfg.Writer(targetPath, []byte(summaryText), 0644); err != nil {
+				return "", fmt.Errorf("failed to write analysis file: %w", err)
+			}
+			return targetPath, nil
+		})
+		if err != nil {
+			cfg.Progress.Fail(fmt.Sprintf("Failed to write analysis: %v", err))
+			return WorkflowOutput{}, err
+		}
+		cfg.Progress.Success(fmt.Sprintf("Analysis saved to %s", savedPath))
+	}
+
+	return WorkflowOutput{
+		Repo:            input.Repo,
+		Branch:          input.Branch,
+		StartDate:       input.StartDate,
+		EndDate:         input.EndDate,
+		CommitCount:     0,
+		FileCount:       len(sanitizedFiles),
+		MatchedFiles:    matchedFilePaths,
 		SummaryType:     prefs.SummaryMode,
 		Summary:         summaryText,
 		SavedFilePath:   savedPath,
