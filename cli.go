@@ -144,21 +144,20 @@ func ResolvePreferences(ctx context.Context, input RepoCommitInput, commitCount 
 func DefaultCLIFeatureFlowPrompter(entryFile, branch, startDate, endDate string, fileCount int) (UserPreferences, error) {
 	reader := bufio.NewReader(os.Stdin)
 
-	fmt.Printf("\nTraced %d connected file(s) for feature starting at %s. How would you like the analysis?\n", fileCount, entryFile)
-	fmt.Print("Choose [1] Detailed architecture breakdown (with TLDR, lifecycle, Mermaid diagram, and resume points) or [2] Executive summary (default 1): ")
-	modeChoice, _ := reader.ReadString('\n')
-	modeChoice = strings.TrimSpace(modeChoice)
+	fmt.Printf("Traced %d connected source file(s) starting from %s.\n\n", fileCount, entryFile)
+	fmt.Println("Select analysis format:")
+	fmt.Println("  [1] Detailed architecture breakdown (with Mermaid diagram, lifecycle, and resume points) (default)")
+	fmt.Println("  [2] Executive summary (high-level flow & highlights)")
+	modeChoice := readLine(reader, "Choose option (default 1): ")
 
 	mode := "detailed"
 	if modeChoice == "2" || strings.EqualFold(modeChoice, "short") {
 		mode = "short"
 	}
 
-	fmt.Print("Write architecture analysis to a markdown file? (y/N): ")
-	fileChoice, _ := reader.ReadString('\n')
-	fileChoice = strings.TrimSpace(strings.ToLower(fileChoice))
+	fileChoice := readLine(reader, "\nWrite architecture analysis to a markdown file? (y/N, default N): ")
 
-	writeToFile := fileChoice == "y" || fileChoice == "yes"
+	writeToFile := strings.EqualFold(fileChoice, "y") || strings.EqualFold(fileChoice, "yes")
 	var filename string
 	var outputDir string
 	if writeToFile {
@@ -189,21 +188,20 @@ func DefaultCLIPathAnalysisPrompter(targetPath, branch, startDate, endDate strin
 		}
 	}
 
-	fmt.Printf("\nFound %d file(s) for %s. How would you like the analysis?\n", fileCount, targetDesc)
-	fmt.Print("Choose [1] Detailed analysis (with TLDR, architecture, code snippets & resume points) or [2] Short summary (default 1): ")
-	modeChoice, _ := reader.ReadString('\n')
-	modeChoice = strings.TrimSpace(modeChoice)
+	fmt.Printf("\nFound %d file(s) for %s.\n\n", fileCount, targetDesc)
+	fmt.Println("Select analysis format:")
+	fmt.Println("  [1] Detailed analysis (with TLDR, architecture, code snippets & resume points) (default)")
+	fmt.Println("  [2] Executive summary (concise overview)")
+	modeChoice := readLine(reader, "Choose option (default 1): ")
 
 	mode := "detailed"
 	if modeChoice == "2" || strings.EqualFold(modeChoice, "short") {
 		mode = "short"
 	}
 
-	fmt.Print("Write analysis to a markdown file? (y/N): ")
-	fileChoice, _ := reader.ReadString('\n')
-	fileChoice = strings.TrimSpace(strings.ToLower(fileChoice))
+	fileChoice := readLine(reader, "\nWrite analysis to a markdown file? (y/N, default N): ")
 
-	writeToFile := fileChoice == "y" || fileChoice == "yes"
+	writeToFile := strings.EqualFold(fileChoice, "y") || strings.EqualFold(fileChoice, "yes")
 	var filename string
 	var outputDir string
 	if writeToFile {
@@ -225,21 +223,20 @@ func DefaultCLISummaryPrompter(repo, branch, startDate, endDate string, commitCo
 	repoDesc := FormatRepoDesc(repo, branch)
 	dateDesc := FormatDateDesc(startDate, endDate)
 
-	fmt.Printf("\nFound %d commit(s) for %s %s. How would you like the summary?\n", commitCount, repoDesc, dateDesc)
-	fmt.Print("Choose [1] Short summary or [2] Detailed summary (with TLDR, code changes & resume points) (default 1): ")
-	modeChoice, _ := reader.ReadString('\n')
-	modeChoice = strings.TrimSpace(modeChoice)
+	fmt.Printf("\nFound %d commit(s) for %s %s.\n\n", commitCount, repoDesc, dateDesc)
+	fmt.Println("Select summary format:")
+	fmt.Println("  [1] Executive summary (default)")
+	fmt.Println("  [2] Detailed summary (with TLDR, code changes & resume points)")
+	modeChoice := readLine(reader, "Choose option (default 1): ")
 
 	mode := "short"
 	if modeChoice == "2" || strings.EqualFold(modeChoice, "detailed") {
 		mode = "detailed"
 	}
 
-	fmt.Print("Write summary to a markdown file? (y/N): ")
-	fileChoice, _ := reader.ReadString('\n')
-	fileChoice = strings.TrimSpace(strings.ToLower(fileChoice))
+	fileChoice := readLine(reader, "\nWrite summary to a markdown file? (y/N, default N): ")
 
-	writeToFile := fileChoice == "y" || fileChoice == "yes"
+	writeToFile := strings.EqualFold(fileChoice, "y") || strings.EqualFold(fileChoice, "yes")
 	var filename string
 	var outputDir string
 	if writeToFile {
@@ -410,17 +407,21 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	sourceChoice := readLine(reader, "Choose option (default 1): ")
 
 	if sourceChoice == "5" || strings.EqualFold(sourceChoice, "trace") {
-		locChoice := readLine(reader, "Repository location: [1] Local repository [2] Remote GitHub repository (default 1): ")
+		fmt.Println("\nSelect repository location:")
+		fmt.Println("  [1] Local repository (default)")
+		fmt.Println("  [2] Remote GitHub repository")
+		locChoice := readLine(reader, "Choose option (default 1): ")
+
 		var repoInput string
 		var sourceType string
 		var branchInput string
 		if locChoice == "2" || strings.EqualFold(locChoice, "remote") || strings.EqualFold(locChoice, "http") {
 			sourceType = "remote"
-			repoInput = promptNonEmpty(reader, "Enter GitHub repository (owner/repo) [required]: ", "Repository cannot be empty.")
+			repoInput = promptNonEmpty(reader, "\nEnter GitHub repository (owner/repo) [required]: ", "Repository cannot be empty.")
 			branchInput = readLine(reader, "Enter branch name (leave blank for default / current HEAD): ")
 		} else {
 			sourceType = "local"
-			inputPath := readLine(reader, "Enter local repository directory path (default .): ")
+			inputPath := readLine(reader, "\nEnter local repository directory path (default .): ")
 			if inputPath == "" {
 				inputPath = "."
 			}
@@ -431,7 +432,11 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 			repoInput = cleanPath
 		}
 		entryInput := promptNonEmpty(reader, "Enter entry-point Go file path [required, e.g. cmd/api/handler.go]: ", "Entry file cannot be empty.")
-		tracerChoice := readLine(reader, "Tracer engine: [1] Call Graph (compiler-grade SSA/CHA) [2] AST Syntax (default 1): ")
+
+		fmt.Println("\nSelect tracer engine:")
+		fmt.Println("  [1] Call Graph (compiler-grade SSA/CHA, precise reachability) (default)")
+		fmt.Println("  [2] AST Syntax (lightweight syntax-only matching)")
+		tracerChoice := readLine(reader, "Choose option (default 1): ")
 		tracerMode := "callgraph"
 		if tracerChoice == "2" || strings.EqualFold(tracerChoice, "ast") {
 			tracerMode = "ast"
@@ -449,12 +454,12 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 			Model:           modelVal,
 			FallbackModel:   fallbackModelVal,
 			SummaryMode:     strings.TrimSpace(*modeFlag),
-			WriteToFile:   *writeFlag,
-			Filename:      fileVal,
-			OutputDir:     outDir,
-			CacheDir:      cacheDir,
-			NoCache:       noCache,
-			FailOnSecrets: *failOnSecretsFlag,
+			WriteToFile:     *writeFlag,
+			Filename:        fileVal,
+			OutputDir:       outDir,
+			CacheDir:        cacheDir,
+			NoCache:         noCache,
+			FailOnSecrets:   *failOnSecretsFlag,
 		}
 	}
 
@@ -516,8 +521,8 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	startDateInput := promptNonEmpty(reader, "Enter start date (YYYY-MM-DD) [required]: ", "Start date cannot be empty. Please enter a valid start date.")
 	endDateInput := readLine(reader, "Enter end date (YYYY-MM-DD) [leave blank for current date]: ")
 
-	fmt.Println("Select day boundary window:")
-	fmt.Println("  [1] Standard calendar day (12:00 AM - 11:59 PM)")
+	fmt.Println("\nSelect day boundary window:")
+	fmt.Println("  [1] Standard calendar day (12:00 AM - 11:59 PM) (default)")
 	fmt.Println("  [2] Late-night shifted day (6:00 AM - 5:59 AM next day)")
 	windowChoice := readLine(reader, "Choose option (default 1): ")
 	dayWindow := DayWindowStandard
@@ -575,7 +580,7 @@ func PrintWorkflowResult(result WorkflowOutput) {
 	fmt.Println(result.Summary)
 	fmt.Println("===================================================")
 	if len(result.MatchedFiles) > 0 {
-		fmt.Printf("\n📁 Matched Source Files (%d):\n", len(result.MatchedFiles))
+		fmt.Printf("\nMatched Source Files (%d):\n", len(result.MatchedFiles))
 		for i, f := range result.MatchedFiles {
 			fmt.Printf("   %d. %s\n", i+1, f)
 		}
