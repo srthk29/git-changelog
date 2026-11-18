@@ -266,6 +266,8 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	windowFlag := flag.String("day-window", "", "Day boundary window: 'standard' (12:00 AM - 11:59 PM) or '6am' (6:00 AM - 5:59 AM next day)")
 	tzFlag := flag.String("tz", "", "Timezone name (defaults to "+DefaultTimezone+", e.g. 'Asia/Kolkata', 'IST', 'UTC')")
 	modeFlag := flag.String("mode", "", "Summary mode: 'short' or 'detailed'")
+	modelFlag := flag.String("model", "", "Genkit LLM model (e.g. 'gemini-flash-latest' or 'googleai/gemini-2.5-flash', overrides GENKIT_MODEL)")
+	fallbackModelFlag := flag.String("fallback-model", "", "Genkit fallback LLM model (e.g. 'gemini-3.5-flash-lite', overrides GENKIT_FALLBACK_MODEL)")
 	writeFlag := flag.Bool("write", false, "Whether to write summary to a markdown file")
 	fileFlag := flag.String("file", "", "Optional filename when saving summary to file")
 	pathFlag := flag.String("path", "", "File path, comma-separated files, or directory path for direct code analysis")
@@ -298,6 +300,8 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 		}
 	}
 	noCache := *noCacheFlag
+	modelVal := strings.TrimSpace(*modelFlag)
+	fallbackModelVal := strings.TrimSpace(*fallbackModelFlag)
 
 	// If entry-point file is provided, run symbol-aware feature trace directly without prompts
 	if entryVal := strings.TrimSpace(*entryFlag); entryVal != "" {
@@ -328,6 +332,8 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 			MaxDepth:        *depthFlag,
 			IncludeSiblings: *siblingsFlag,
 			TracerMode:      strings.TrimSpace(*tracerFlag),
+			Model:           modelVal,
+			FallbackModel:   fallbackModelVal,
 			SummaryMode:     mode,
 			WriteToFile:     *writeFlag,
 			Filename:        fileVal,
@@ -350,6 +356,8 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 		return RepoCommitInput{
 			Path:          pathVal,
 			SourceType:    "path",
+			Model:         modelVal,
+			FallbackModel: fallbackModelVal,
 			SummaryMode:   mode,
 			WriteToFile:   *writeFlag,
 			Filename:      fileVal,
@@ -378,6 +386,8 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 			EndDate:       strings.TrimSpace(*endFlag),
 			DayWindow:     strings.TrimSpace(*windowFlag),
 			Timezone:      strings.TrimSpace(*tzFlag),
+			Model:         modelVal,
+			FallbackModel: fallbackModelVal,
 			SummaryMode:   strings.TrimSpace(*modeFlag),
 			WriteToFile:   *writeFlag,
 			Filename:      fileVal,
@@ -436,6 +446,8 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 			MaxDepth:        *depthFlag,
 			IncludeSiblings: *siblingsFlag,
 			TracerMode:      tracerMode,
+			Model:           modelVal,
+			FallbackModel:   fallbackModelVal,
 			SummaryMode:     strings.TrimSpace(*modeFlag),
 			WriteToFile:   *writeFlag,
 			Filename:      fileVal,
@@ -451,6 +463,8 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 		return RepoCommitInput{
 			Path:          pathInput,
 			SourceType:    "path",
+			Model:         modelVal,
+			FallbackModel: fallbackModelVal,
 			SummaryMode:   strings.TrimSpace(*modeFlag),
 			WriteToFile:   *writeFlag,
 			Filename:      fileVal,
@@ -512,16 +526,18 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	}
 
 	return RepoCommitInput{
-		Repo:       repoInput,
-		SourceType: sourceType,
-		Branch:     branchInput,
-		StartDate:  startDateInput,
-		EndDate:    endDateInput,
-		DayWindow:  dayWindow,
-		Timezone:   strings.TrimSpace(*tzFlag),
-		OutputDir:  outDir,
-		CacheDir:   cacheDir,
-		NoCache:    noCache,
+		Repo:          repoInput,
+		SourceType:    sourceType,
+		Branch:        branchInput,
+		StartDate:     startDateInput,
+		EndDate:       endDateInput,
+		DayWindow:     dayWindow,
+		Timezone:      strings.TrimSpace(*tzFlag),
+		Model:         modelVal,
+		FallbackModel: fallbackModelVal,
+		OutputDir:     outDir,
+		CacheDir:      cacheDir,
+		NoCache:       noCache,
 	}
 }
 

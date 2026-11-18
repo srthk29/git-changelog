@@ -1,11 +1,18 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"time"
 
 	"github.com/srthk29/git-changelog/github"
 	"github.com/srthk29/git-changelog/scanner"
+)
+
+// Default Genkit Model constants
+const (
+	DefaultGenkitModel         = "googleai/gemini-flash-latest"
+	DefaultGenkitFallbackModel = "googleai/gemini-3.5-flash-lite"
 )
 
 // RepoCommitInput defines the input parameters for the commit summarization workflow.
@@ -26,6 +33,8 @@ type RepoCommitInput struct {
 	MaxDepth        int    `json:"maxDepth,omitempty" jsonschema:"description=Maximum transitive import depth (default 0 for unlimited)"`
 	IncludeSiblings bool   `json:"includeSiblings,omitempty" jsonschema:"description=Whether to include intra-package sibling files (default false for strict symbol matching)"`
 	TracerMode      string `json:"tracerMode,omitempty" jsonschema:"description=Tracer mode: 'callgraph' (SSA/CHA compiler-grade call graph) or 'ast' (lightweight syntax-only)"`
+	Model           string `json:"model,omitempty" jsonschema:"description=Primary Genkit model name (overrides GENKIT_MODEL / GEMINI_MODEL)"`
+	FallbackModel   string `json:"fallbackModel,omitempty" jsonschema:"description=Fallback Genkit model name on failure (overrides GENKIT_FALLBACK_MODEL / GEMINI_FALLBACK_MODEL)"`
 	CacheDir      string `json:"cacheDir,omitempty" jsonschema:"description=Optional directory to cache and audit GitHub API requests (defaults to .cache/github)"`
 	NoCache       bool   `json:"noCache,omitempty" jsonschema:"description=Whether to bypass reading from cache (always fetch fresh live responses while saving audits)"`
 	FailOnSecrets bool   `json:"failOnSecrets,omitempty" jsonschema:"description=Whether to abort workflow if sensitive API keys/secrets are detected"`
@@ -64,6 +73,48 @@ func (i RepoCommitInput) IsLocal() bool {
 func (i RepoCommitInput) IsGH() bool {
 	s := strings.ToLower(strings.TrimSpace(i.SourceType))
 	return s == "gh" || s == "cli" || s == "github-cli"
+}
+
+// NormalizeModelName ensures the model identifier includes a provider prefix like "googleai/".
+func NormalizeModelName(model string) string {
+	m := strings.TrimSpace(model)
+	if m == "" {
+		return ""
+	}
+	if strings.Contains(m, "/") {
+		return m
+	}
+	return "googleai/" + m
+}
+
+// ResolveGenkitModel determines the primary model with precedence:
+// override (CLI flag/field) > GENKIT_MODEL env > GEMINI_MODEL env > DefaultGenkitModel.
+func ResolveGenkitModel(override string) string {
+	if m := strings.TrimSpace(override); m != "" {
+		return NormalizeModelName(m)
+	}
+	if env := strings.TrimSpace(os.Getenv("GENKIT_MODEL")); env != "" {
+		return NormalizeModelName(env)
+	}
+	if env := strings.TrimSpace(os.Getenv("GEMINI_MODEL")); env != "" {
+		return NormalizeModelName(env)
+	}
+	return DefaultGenkitModel
+}
+
+// ResolveGenkitFallbackModel determines the fallback model with precedence:
+// override (CLI flag/field) > GENKIT_FALLBACK_MODEL env > GEMINI_FALLBACK_MODEL env > DefaultGenkitFallbackModel.
+func ResolveGenkitFallbackModel(override string) string {
+	if m := strings.TrimSpace(override); m != "" {
+		return NormalizeModelName(m)
+	}
+	if env := strings.TrimSpace(os.Getenv("GENKIT_FALLBACK_MODEL")); env != "" {
+		return NormalizeModelName(env)
+	}
+	if env := strings.TrimSpace(os.Getenv("GEMINI_FALLBACK_MODEL")); env != "" {
+		return NormalizeModelName(env)
+	}
+	return DefaultGenkitFallbackModel
 }
 
 // WorkflowOutput defines the output structure produced by the summarization workflow.

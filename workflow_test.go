@@ -1123,3 +1123,56 @@ func Unrelated() {}
 		t.Errorf("unused/unused.go should NOT be matched in callgraph trace")
 	}
 }
+
+func TestDefineSummarizeCommitsFlow_ModelAndFallbackModelPropagation(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	var capturedMeta *GenerationMeta
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		capturedMeta = GenMetaFromContext(ctx)
+		return "Model propagation summary", nil
+	}
+
+	mockRepo := &mockGithubRepository{
+		commits: []github.CommitDetail{
+			{
+				SHA:     "1234567890abcdef",
+				Author:  github.CommitAuthor{Name: "Dev", Date: time.Now()},
+				Message: "feat: model propagation",
+				Files:   []github.FileChange{{Filename: "main.go", Patch: "+func main() {}"}},
+			},
+		},
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, mockRepo,
+		WithSummaryGenerator(mockGenerator),
+	)
+
+	out, err := flow.Run(ctx, RepoCommitInput{
+		Repo:          "owner/repo",
+		StartDate:     "2026-10-15",
+		EndDate:       "2026-10-15",
+		Model:         "gemini-2.5-pro",
+		FallbackModel: "gemini-2.5-flash-lite",
+		SummaryMode:   "short",
+	})
+	if err != nil {
+		t.Fatalf("unexpected flow error: %v", err)
+	}
+
+	if capturedMeta == nil {
+		t.Fatalf("expected GenMeta to be passed in context")
+	}
+	if capturedMeta.ModelName != "googleai/gemini-2.5-pro" {
+		t.Errorf("expected ModelName 'googleai/gemini-2.5-pro', got %q", capturedMeta.ModelName)
+	}
+	if capturedMeta.FallbackModel != "googleai/gemini-2.5-flash-lite" {
+		t.Errorf("expected FallbackModel 'googleai/gemini-2.5-flash-lite', got %q", capturedMeta.FallbackModel)
+	}
+
+	expectedHeader := "- **LLM Model Name:** Gemini (googleai/gemini-2.5-pro)"
+	if !strings.Contains(out.Summary, expectedHeader) {
+		t.Errorf("expected output summary header to contain %q, got:\n%s", expectedHeader, out.Summary)
+	}
+}

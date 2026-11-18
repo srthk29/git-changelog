@@ -167,6 +167,24 @@ func TestBuildCommitSummaryMetadataHeader(t *testing.T) {
 	}
 }
 
+func TestBuildMetadataHeader_ExactModelName(t *testing.T) {
+	input := RepoCommitInput{
+		Repo:      "owner/repo",
+		Branch:    "main",
+		StartDate: "2026-10-15",
+		EndDate:   "2026-10-15",
+		Model:     "gemini-2.5-pro",
+	}
+	genMeta := &GenerationMeta{
+		ModelName: "googleai/gemini-2.5-pro",
+	}
+	header := BuildCommitSummaryMetadataHeader(input, nil, "short", 0, genMeta)
+	expectedModelLine := "- **LLM Model Name:** Gemini (googleai/gemini-2.5-pro)"
+	if !strings.Contains(header, expectedModelLine) {
+		t.Errorf("expected header to contain %q, got:\n%s", expectedModelLine, header)
+	}
+}
+
 func TestBuildFeatureFlowMetadataHeader(t *testing.T) {
 	input := RepoCommitInput{
 		Repo:        "example/shop",

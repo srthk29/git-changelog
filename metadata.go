@@ -19,6 +19,17 @@ type genMetadataKey struct{}
 // GenerationMeta captures runtime generation metadata including thought tokens.
 type GenerationMeta struct {
 	ThoughtsTokens int
+	ModelName      string
+	FallbackModel  string
+}
+
+// FormatModelName formats the LLM model name for display in metadata headers.
+func FormatModelName(model string) string {
+	clean := strings.TrimSpace(model)
+	if clean == "" {
+		clean = DefaultGenkitModel
+	}
+	return fmt.Sprintf("Gemini (%s)", clean)
 }
 
 // ContextWithGenMeta returns a context carrying the GenerationMeta pointer.
@@ -233,7 +244,11 @@ func BuildPathAnalysisMetadataHeader(input RepoCommitInput, files []SourceFile, 
 	builder.WriteString(fmt.Sprintf("- **Date:** %s\n", FormatDateWithTimezone(input.Timezone)))
 
 	// 2. LLM Model Name
-	builder.WriteString("- **LLM Model Name:** Gemini\n")
+	modelDisplay := FormatModelName(ResolveGenkitModel(input.Model))
+	if genMeta != nil && genMeta.ModelName != "" {
+		modelDisplay = FormatModelName(genMeta.ModelName)
+	}
+	builder.WriteString(fmt.Sprintf("- **LLM Model Name:** %s\n", modelDisplay))
 
 	// 3. Thinking Tokens
 	thinkingTokens := 0
@@ -298,7 +313,11 @@ func BuildCommitSummaryMetadataHeader(input RepoCommitInput, commits []github.Co
 	builder.WriteString(fmt.Sprintf("- **Date:** %s\n", FormatDateWithTimezone(input.Timezone)))
 
 	// 2. LLM Model Name
-	builder.WriteString("- **LLM Model Name:** Gemini\n")
+	modelDisplay := FormatModelName(ResolveGenkitModel(input.Model))
+	if genMeta != nil && genMeta.ModelName != "" {
+		modelDisplay = FormatModelName(genMeta.ModelName)
+	}
+	builder.WriteString(fmt.Sprintf("- **LLM Model Name:** %s\n", modelDisplay))
 
 	// 3. Thinking Tokens
 	thinkingTokens := 0
@@ -376,7 +395,11 @@ func BuildFeatureFlowMetadataHeader(input RepoCommitInput, files []SourceFile, s
 	builder.WriteString(fmt.Sprintf("- **Date:** %s\n", FormatDateWithTimezone(input.Timezone)))
 
 	// 2. LLM Model Name
-	builder.WriteString("- **LLM Model Name:** Gemini\n")
+	modelDisplay := FormatModelName(ResolveGenkitModel(input.Model))
+	if genMeta != nil && genMeta.ModelName != "" {
+		modelDisplay = FormatModelName(genMeta.ModelName)
+	}
+	builder.WriteString(fmt.Sprintf("- **LLM Model Name:** %s\n", modelDisplay))
 
 	// 3. Thinking Tokens
 	thinkingTokens := 0

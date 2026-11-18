@@ -28,10 +28,12 @@ func main() {
 
 	input := ParseCLIFlagsOrPrompt()
 
+	primaryModel := ResolveGenkitModel(input.Model)
+
 	// Initialize Genkit and workflow flow after gathering/validating inputs
 	g := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}),
-		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
+		genkit.WithDefaultModel(primaryModel),
 	)
 
 	// Initialize GitHub remote, local, and GitHub CLI repositories with audit cache store

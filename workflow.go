@@ -231,7 +231,12 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 			cfg.Progress.Start("Generating senior engineering summary with Gemini...")
 			prompt := BuildSummaryPrompt(input.Repo, input.Branch, input.StartDate, input.EndDate, prefs.SummaryMode, sanitizedCommits, input.IsLocal())
 
-			genMeta := &GenerationMeta{}
+			primaryModel := ResolveGenkitModel(input.Model)
+			fallbackModel := ResolveGenkitFallbackModel(input.FallbackModel)
+			genMeta := &GenerationMeta{
+				ModelName:     primaryModel,
+				FallbackModel: fallbackModel,
+			}
 			callCtx := ContextWithGenMeta(ctx, genMeta)
 
 			rawSummary, err := genkit.Run(ctx, "generateSummaryText", func() (string, error) {
@@ -305,20 +310,28 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 
 // DefaultSummaryGenerator generates summary text using Genkit's Generate API with retries and fallback models.
 func DefaultSummaryGenerator(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
-	resp, err := genkit.Generate(ctx, g,
-		ai.WithPrompt(prompt),
-		ai.WithUse(
-			&middleware.Retry{MaxRetries: 3, InitialDelayMs: 1000, BackoffFactor: 2},
-			&middleware.Fallback{Models: []ai.ModelRef{googlegenai.ModelRef("googleai/gemini-3.5-flash-lite", nil)}},
-		),
-	)
+	meta := GenMetaFromContext(ctx)
+	fallbackModel := ResolveGenkitFallbackModel("")
+	if meta != nil && meta.FallbackModel != "" {
+		fallbackModel = meta.FallbackModel
+	}
+
+	var opts []ai.GenerateOption
+	opts = append(opts, ai.WithPrompt(prompt))
+	if meta != nil && meta.ModelName != "" {
+		opts = append(opts, ai.WithModel(googlegenai.ModelRef(meta.ModelName, nil)))
+	}
+	opts = append(opts, ai.WithUse(
+		&middleware.Retry{MaxRetries: 3, InitialDelayMs: 1000, BackoffFactor: 2},
+		&middleware.Fallback{Models: []ai.ModelRef{googlegenai.ModelRef(fallbackModel, nil)}},
+	))
+
+	resp, err := genkit.Generate(ctx, g, opts...)
 	if err != nil {
 		return "", fmt.Errorf("failed to generate summary: %w", err)
 	}
-	if meta := GenMetaFromContext(ctx); meta != nil {
-		if resp.Usage != nil {
-			meta.ThoughtsTokens = resp.Usage.ThoughtsTokens
-		}
+	if meta != nil && resp.Usage != nil {
+		meta.ThoughtsTokens = resp.Usage.ThoughtsTokens
 	}
 	return resp.Text(), nil
 }
@@ -422,7 +435,12 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 		cfg.Progress.Start("Generating detailed code breakdown and senior resume points with Gemini...")
 	}
 	prompt := BuildFileAnalysisPrompt(targetName, prefs.SummaryMode, sanitizedFiles)
-	genMeta := &GenerationMeta{}
+	primaryModel := ResolveGenkitModel(input.Model)
+	fallbackModel := ResolveGenkitFallbackModel(input.FallbackModel)
+	genMeta := &GenerationMeta{
+		ModelName:     primaryModel,
+		FallbackModel: fallbackModel,
+	}
 	callCtx := ContextWithGenMeta(ctx, genMeta)
 
 	rawSummary, err := genkit.Run(ctx, "generateSummaryText", func() (string, error) {
@@ -687,7 +705,12 @@ func runFeatureTraceFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 		cfg.Progress.Start("Generating end-to-end architecture breakdown and Mermaid diagram with Gemini...")
 	}
 	prompt := BuildFeatureFlowPrompt(input.Repo, input.Branch, input.EntryFile, traceRes.ModulePath, prefs.SummaryMode, traceRes.CallGraph, sanitizedFiles)
-	genMeta := &GenerationMeta{}
+	primaryModel := ResolveGenkitModel(input.Model)
+	fallbackModel := ResolveGenkitFallbackModel(input.FallbackModel)
+	genMeta := &GenerationMeta{
+		ModelName:     primaryModel,
+		FallbackModel: fallbackModel,
+	}
 	callCtx := ContextWithGenMeta(ctx, genMeta)
 
 	rawSummary, err := genkit.Run(ctx, "generateSummaryText", func() (string, error) {
