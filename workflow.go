@@ -309,6 +309,25 @@ func DefineSummarizeCommitsFlow(g *genkit.Genkit, repo github.Repository, opts .
 	)
 }
 
+func ptrFloat32(v float32) *float32 {
+	return &v
+}
+
+// DefaultGenerationContentConfig returns the optimized model generation parameters
+// (Temperature: 0.2, TopP: 0.85, TopK: 40, ThinkingLevel: MEDIUM)
+// tuned for technical summaries, structured analysis, and Mermaid architecture diagrams.
+func DefaultGenerationContentConfig() *genai.GenerateContentConfig {
+	return &genai.GenerateContentConfig{
+		Temperature: ptrFloat32(0.2),
+		TopP:        ptrFloat32(0.85),
+		TopK:        ptrFloat32(40.0),
+		ThinkingConfig: &genai.ThinkingConfig{
+			ThinkingLevel:   genai.ThinkingLevelMedium,
+			IncludeThoughts: true,
+		},
+	}
+}
+
 // DefaultSummaryGenerator generates summary text using Genkit's Generate API with retries and fallback models.
 func DefaultSummaryGenerator(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
 	meta := GenMetaFromContext(ctx)
@@ -317,20 +336,17 @@ func DefaultSummaryGenerator(ctx context.Context, g *genkit.Genkit, prompt strin
 		fallbackModel = meta.FallbackModel
 	}
 
+	genConfig := DefaultGenerationContentConfig()
+
 	var opts []ai.GenerateOption
 	opts = append(opts, ai.WithPrompt(prompt))
-	opts = append(opts, ai.WithConfig(&genai.GenerateContentConfig{
-		ThinkingConfig: &genai.ThinkingConfig{
-			ThinkingLevel:   genai.ThinkingLevelMedium,
-			IncludeThoughts: true,
-		},
-	}))
+	opts = append(opts, ai.WithConfig(genConfig))
 	if meta != nil && meta.ModelName != "" {
-		opts = append(opts, ai.WithModel(googlegenai.ModelRef(meta.ModelName, nil)))
+		opts = append(opts, ai.WithModel(googlegenai.ModelRef(meta.ModelName, genConfig)))
 	}
 	opts = append(opts, ai.WithUse(
 		&middleware.Retry{MaxRetries: 3, InitialDelayMs: 1000, BackoffFactor: 2},
-		&middleware.Fallback{Models: []ai.ModelRef{googlegenai.ModelRef(fallbackModel, nil)}},
+		&middleware.Fallback{Models: []ai.ModelRef{googlegenai.ModelRef(fallbackModel, genConfig)}},
 	))
 
 	resp, err := genkit.Generate(ctx, g, opts...)

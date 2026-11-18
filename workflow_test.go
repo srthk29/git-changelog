@@ -11,6 +11,7 @@ import (
 
 	"github.com/srthk29/git-changelog/github"
 	"github.com/srthk29/git-changelog/scanner"
+	"google.golang.org/genai"
 
 	"github.com/firebase/genkit/go/genkit"
 )
@@ -1174,5 +1175,30 @@ func TestDefineSummarizeCommitsFlow_ModelAndFallbackModelPropagation(t *testing.
 	expectedHeader := "- **LLM Model Name:** Gemini (googleai/gemini-2.5-pro)"
 	if !strings.Contains(out.Summary, expectedHeader) {
 		t.Errorf("expected output summary header to contain %q, got:\n%s", expectedHeader, out.Summary)
+	}
+}
+
+func TestDefaultGenerationContentConfig(t *testing.T) {
+	cfg := DefaultGenerationContentConfig()
+	if cfg == nil {
+		t.Fatalf("expected non-nil GenerateContentConfig")
+	}
+	if cfg.Temperature == nil || *cfg.Temperature != 0.2 {
+		t.Errorf("expected Temperature 0.2, got %v", cfg.Temperature)
+	}
+	if cfg.TopP == nil || *cfg.TopP != 0.85 {
+		t.Errorf("expected TopP 0.85, got %v", cfg.TopP)
+	}
+	if cfg.TopK == nil || *cfg.TopK != 40.0 {
+		t.Errorf("expected TopK 40.0, got %v", cfg.TopK)
+	}
+	if cfg.ThinkingConfig == nil {
+		t.Fatalf("expected non-nil ThinkingConfig")
+	}
+	if cfg.ThinkingConfig.ThinkingLevel != genai.ThinkingLevelMedium {
+		t.Errorf("expected ThinkingLevelMedium, got %v", cfg.ThinkingConfig.ThinkingLevel)
+	}
+	if !cfg.ThinkingConfig.IncludeThoughts {
+		t.Errorf("expected IncludeThoughts true")
 	}
 }
