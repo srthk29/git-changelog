@@ -42,11 +42,18 @@ type Config struct {
 	IncludeSiblings bool  // Whether to include intra-package sibling files (default false: strictly match imported symbols)
 }
 
+// DependencyTracer defines the interface for tracing connected source dependencies from an entry file.
+type DependencyTracer interface {
+	Trace(ctx context.Context, entryFile string) (*TraceResult, error)
+}
+
 // Tracer orchestrates symbol-aware transitive dependency slicing.
 type Tracer struct {
 	reader FileReader
 	config Config
 }
+
+var _ DependencyTracer = (*Tracer)(nil)
 
 // NewTracer creates a new Tracer instance with the provided reader and configuration.
 func NewTracer(reader FileReader, cfg Config) *Tracer {
