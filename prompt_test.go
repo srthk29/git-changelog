@@ -72,6 +72,9 @@ func TestBuildSummaryPrompt(t *testing.T) {
 		if !strings.Contains(prompt, "Anti-Hallucination for Metrics") {
 			t.Errorf("expected prompt to require anti-hallucination metric rule, got:\n%s", prompt)
 		}
+		if !strings.Contains(prompt, "ZERO FILE PATHS") {
+			t.Errorf("expected prompt to instruct ZERO FILE PATHS for resume bullet points, got:\n%s", prompt)
+		}
 
 		// Context details: repo, branch, dates
 		if !strings.Contains(prompt, "srthk29/RSSGenkitWorkflow (branch: main)") {
@@ -99,6 +102,9 @@ func TestBuildSummaryPrompt(t *testing.T) {
 		}
 		if !strings.Contains(prompt, "### Resume Bullet Points (Senior Engineer Impact)") {
 			t.Errorf("expected resume bullet points in short mode prompt, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "ZERO FILE PATHS") {
+			t.Errorf("expected ZERO FILE PATHS instruction in short mode prompt, got:\n%s", prompt)
 		}
 		if !strings.Contains(prompt, "Google X-Y-Z formula") {
 			t.Errorf("expected Google X-Y-Z formula in short mode prompt, got:\n%s", prompt)
@@ -310,5 +316,13 @@ func TestBuildFeatureFlowPrompt(t *testing.T) {
 		if !strings.Contains(prompt, sec) {
 			t.Errorf("prompt missing required section: %q", sec)
 		}
+	}
+	if !strings.Contains(prompt, "ZERO FILE PATHS") {
+		t.Errorf("expected feature flow prompt to instruct ZERO FILE PATHS for resume bullet points, got:\n%s", prompt)
+	}
+
+	shortPrompt := BuildFeatureFlowPrompt("example/shop", "main", "cmd/api/handler.go", "github.com/example/shop", "short", callGraph, files)
+	if !strings.Contains(shortPrompt, "ZERO FILE PATHS") {
+		t.Errorf("expected short feature flow prompt to instruct ZERO FILE PATHS, got:\n%s", shortPrompt)
 	}
 }

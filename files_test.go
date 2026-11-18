@@ -171,6 +171,7 @@ func TestBuildFileAnalysisPrompt(t *testing.T) {
 			"type Service struct{}",
 			"**[Action Verb + Technical Domain]**",
 			"Anti-Hallucination for Metrics",
+			"ZERO FILE PATHS",
 		}
 		for _, sec := range expectedSections {
 			if !strings.Contains(prompt, sec) {
@@ -192,6 +193,9 @@ func TestBuildFileAnalysisPrompt(t *testing.T) {
 		}
 		if !strings.Contains(prompt, "Google X-Y-Z formula") {
 			t.Errorf("expected short mode prompt to mention Google X-Y-Z formula")
+		}
+		if !strings.Contains(prompt, "ZERO FILE PATHS") {
+			t.Errorf("expected short mode prompt to contain 'ZERO FILE PATHS'")
 		}
 	})
 }
