@@ -17,6 +17,7 @@ import (
 	"github.com/firebase/genkit/go/genkit"
 	"github.com/firebase/genkit/go/plugins/googlegenai"
 	"github.com/firebase/genkit/go/plugins/middleware"
+	"google.golang.org/genai"
 )
 
 // PreferencePrompter prompts the user or caller for summary preferences.
@@ -318,6 +319,12 @@ func DefaultSummaryGenerator(ctx context.Context, g *genkit.Genkit, prompt strin
 
 	var opts []ai.GenerateOption
 	opts = append(opts, ai.WithPrompt(prompt))
+	opts = append(opts, ai.WithConfig(&genai.GenerateContentConfig{
+		ThinkingConfig: &genai.ThinkingConfig{
+			ThinkingLevel:   genai.ThinkingLevelMedium,
+			IncludeThoughts: true,
+		},
+	}))
 	if meta != nil && meta.ModelName != "" {
 		opts = append(opts, ai.WithModel(googlegenai.ModelRef(meta.ModelName, nil)))
 	}

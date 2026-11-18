@@ -266,7 +266,7 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	windowFlag := flag.String("day-window", "", "Day boundary window: 'standard' (12:00 AM - 11:59 PM) or '6am' (6:00 AM - 5:59 AM next day)")
 	tzFlag := flag.String("tz", "", "Timezone name (defaults to "+DefaultTimezone+", e.g. 'Asia/Kolkata', 'IST', 'UTC')")
 	modeFlag := flag.String("mode", "", "Summary mode: 'short' or 'detailed'")
-	modelFlag := flag.String("model", "", "Genkit LLM model (e.g. 'gemini-flash-latest' or 'googleai/gemini-2.5-flash', overrides GENKIT_MODEL)")
+	modelFlag := flag.String("model", "", "Genkit LLM model (e.g. 'gemini-4-hydrogen' or 'googleai/gemini-2.5-flash', overrides GENKIT_MODEL)")
 	fallbackModelFlag := flag.String("fallback-model", "", "Genkit fallback LLM model (e.g. 'gemini-3.5-flash-lite', overrides GENKIT_FALLBACK_MODEL)")
 	writeFlag := flag.Bool("write", false, "Whether to write summary to a markdown file")
 	fileFlag := flag.String("file", "", "Optional filename when saving summary to file")

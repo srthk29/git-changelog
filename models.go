@@ -11,7 +11,7 @@ import (
 
 // Default Genkit Model constants
 const (
-	DefaultGenkitModel         = "googleai/gemini-flash-latest"
+	DefaultGenkitModel         = "googleai/gemini-4-hydrogen"
 	DefaultGenkitFallbackModel = "googleai/gemini-3.5-flash-lite"
 )
 
