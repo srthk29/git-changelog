@@ -25,6 +25,7 @@ type RepoCommitInput struct {
 	EntryFile       string `json:"entryFile,omitempty" jsonschema:"description=Entry-point Go file for symbol-aware import tracing and architecture flow documentation"`
 	MaxDepth        int    `json:"maxDepth,omitempty" jsonschema:"description=Maximum transitive import depth (default 0 for unlimited)"`
 	IncludeSiblings bool   `json:"includeSiblings,omitempty" jsonschema:"description=Whether to include intra-package sibling files (default false for strict symbol matching)"`
+	TracerMode      string `json:"tracerMode,omitempty" jsonschema:"description=Tracer mode: 'callgraph' (SSA/CHA compiler-grade call graph) or 'ast' (lightweight syntax-only)"`
 	CacheDir      string `json:"cacheDir,omitempty" jsonschema:"description=Optional directory to cache and audit GitHub API requests (defaults to .cache/github)"`
 	NoCache       bool   `json:"noCache,omitempty" jsonschema:"description=Whether to bypass reading from cache (always fetch fresh live responses while saving audits)"`
 	FailOnSecrets bool   `json:"failOnSecrets,omitempty" jsonschema:"description=Whether to abort workflow if sensitive API keys/secrets are detected"`
@@ -33,6 +34,20 @@ type RepoCommitInput struct {
 // IsFeatureTrace returns true if the input specifies symbol-aware transitive feature tracing.
 func (i RepoCommitInput) IsFeatureTrace() bool {
 	return strings.TrimSpace(i.EntryFile) != "" || strings.EqualFold(strings.TrimSpace(i.SourceType), "trace")
+}
+
+// UseCallGraph returns true if the input should use compiler-grade SSA/CHA call graph tracing.
+func (i RepoCommitInput) UseCallGraph() bool {
+	if strings.EqualFold(strings.TrimSpace(i.TracerMode), "ast") {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(i.TracerMode), "callgraph") ||
+		strings.EqualFold(strings.TrimSpace(i.TracerMode), "cg") ||
+		strings.EqualFold(strings.TrimSpace(i.TracerMode), "ssa") {
+		return true
+	}
+	// Default to CallGraph for local repos or when repo is current directory
+	return i.IsLocal() || i.Repo == "" || i.Repo == "."
 }
 
 // IsPathAnalysis returns true if the input specifies direct file or directory code analysis.

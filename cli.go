@@ -270,6 +270,7 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 	fileFlag := flag.String("file", "", "Optional filename when saving summary to file")
 	pathFlag := flag.String("path", "", "File path, comma-separated files, or directory path for direct code analysis")
 	entryFlag := flag.String("entry", "", "Entry-point Go file for symbol-aware transitive import tracing (e.g. cmd/api/handler.go)")
+	tracerFlag := flag.String("tracer", "callgraph", "Tracer engine: 'callgraph' (SSA/CHA compiler-grade call graph) or 'ast' (lightweight syntax-only)")
 	depthFlag := flag.Int("depth", 0, "Maximum transitive import depth (default 0 for unlimited)")
 	siblingsFlag := flag.Bool("siblings", false, "Include intra-package sibling files during feature trace (default false for strict symbol matching)")
 	outDirFlag := flag.String("out-dir", "", "Directory to save the summary file (defaults to report/{year}/{month}/{user}/{repo})")
@@ -326,6 +327,7 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 			EntryFile:       entryVal,
 			MaxDepth:        *depthFlag,
 			IncludeSiblings: *siblingsFlag,
+			TracerMode:      strings.TrimSpace(*tracerFlag),
 			SummaryMode:     mode,
 			WriteToFile:     *writeFlag,
 			Filename:        fileVal,
@@ -419,13 +421,21 @@ func ParseCLIFlagsOrPrompt() RepoCommitInput {
 			repoInput = cleanPath
 		}
 		entryInput := promptNonEmpty(reader, "Enter entry-point Go file path [required, e.g. cmd/api/handler.go]: ", "Entry file cannot be empty.")
+		tracerChoice := readLine(reader, "Tracer engine: [1] Call Graph (compiler-grade SSA/CHA) [2] AST Syntax (default 1): ")
+		tracerMode := "callgraph"
+		if tracerChoice == "2" || strings.EqualFold(tracerChoice, "ast") {
+			tracerMode = "ast"
+		} else if strings.TrimSpace(*tracerFlag) != "" {
+			tracerMode = strings.TrimSpace(*tracerFlag)
+		}
 		return RepoCommitInput{
-			Repo:          repoInput,
-			SourceType:    sourceType,
-			Branch:        branchInput,
+			Repo:            repoInput,
+			SourceType:      sourceType,
+			Branch:          branchInput,
 			EntryFile:       entryInput,
 			MaxDepth:        *depthFlag,
 			IncludeSiblings: *siblingsFlag,
+			TracerMode:      tracerMode,
 			SummaryMode:     strings.TrimSpace(*modeFlag),
 			WriteToFile:   *writeFlag,
 			Filename:      fileVal,

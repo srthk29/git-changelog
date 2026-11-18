@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -38,10 +39,18 @@ type FlowConfig struct {
 	GHRepo          github.Repository
 	Scanner         scanner.SecretScanner
 	Progress        ProgressReporter
+	Tracer          tracer.DependencyTracer
 }
 
 // FlowOption configures a FlowConfig for DefineSummarizeCommitsFlow.
 type FlowOption func(*FlowConfig)
+
+// WithDependencyTracer configures a custom dependency tracer (e.g. CallGraphTracer or AST Tracer).
+func WithDependencyTracer(tr tracer.DependencyTracer) FlowOption {
+	return func(cfg *FlowConfig) {
+		cfg.Tracer = tr
+	}
+}
 
 // WithPreferencePrompter configures a custom prompter for interactive preferences.
 func WithPreferencePrompter(p PreferencePrompter) FlowOption {
@@ -471,36 +480,100 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 	}, nil
 }
 
+// cloneRemoteRepoShallow clones a git repository shallowly into a temporary directory for static analysis.
+func cloneRemoteRepoShallow(ctx context.Context, repoSlug, branch string) (string, error) {
+	tempDir, err := os.MkdirTemp("", "feature-trace-clone-*")
+	if err != nil {
+		return "", err
+	}
+
+	cloneURL := fmt.Sprintf("https://github.com/%s.git", repoSlug)
+	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
+		cloneURL = fmt.Sprintf("https://x-access-token:%s@github.com/%s.git", token, repoSlug)
+	}
+
+	args := []string{"clone", "--depth", "1"}
+	if branch != "" {
+		args = append(args, "--branch", branch)
+	}
+	args = append(args, cloneURL, tempDir)
+
+	cmd := exec.CommandContext(ctx, "git", args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		os.RemoveAll(tempDir)
+		return "", fmt.Errorf("git clone failed: %s (%w)", strings.TrimSpace(string(out)), err)
+	}
+
+	return tempDir, nil
+}
+
 // runFeatureTraceFlow executes symbol-aware transitive import tracing starting from an entry file.
 func runFeatureTraceFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, repo github.Repository, input RepoCommitInput) (WorkflowOutput, error) {
-	// --- STEP 1: Initialize Reader (Local or Remote) ---
-	var reader tracer.FileReader
-	if input.IsLocal() {
-		localDir := input.Repo
-		if strings.TrimSpace(localDir) == "" {
-			localDir = "."
+	// --- STEP 1: Select and Initialize Dependency Tracer ---
+	var tr tracer.DependencyTracer
+	var displayTracer string
+	tracerCfg := tracer.Config{
+		MaxDepth:        input.MaxDepth,
+		MaxBytes:        DefaultMaxTextBytes,
+		IncludeSiblings: input.IncludeSiblings,
+	}
+
+	if cfg.Tracer != nil {
+		tr = cfg.Tracer
+		displayTracer = "Custom Injected Tracer"
+	} else if input.UseCallGraph() {
+		if input.IsLocal() {
+			localDir := input.Repo
+			if strings.TrimSpace(localDir) == "" {
+				localDir = "."
+			}
+			displayTracer = "SSA/CHA Call Graph (local)"
+			tr = tracer.NewCallGraphTracer(localDir, tracerCfg)
+		} else {
+			cfg.Progress.Start(fmt.Sprintf("Cloning %s shallowly for compiler-grade call graph analysis...", input.Repo))
+			tempDir, cloneErr := cloneRemoteRepoShallow(ctx, input.Repo, input.Branch)
+			if cloneErr == nil {
+				defer os.RemoveAll(tempDir)
+				displayTracer = "SSA/CHA Call Graph (shallow clone)"
+				tr = tracer.NewCallGraphTracer(tempDir, tracerCfg)
+			} else {
+				// Fallback to remote GitHub tree reader with AST
+				fmt.Printf("Notice: shallow clone failed (%v). Falling back to GitHub Tree Reader with AST.\n", cloneErr)
+				httpRepo, ok := repo.(*github.HTTPRepository)
+				if !ok || httpRepo == nil {
+					httpRepo = github.NewHTTPRepository()
+				}
+				reader := github.NewTreeReader(httpRepo, input.Repo, input.Branch)
+				displayTracer = "AST Syntax (remote tree fallback)"
+				tr = tracer.NewTracer(reader, tracerCfg)
+			}
 		}
-		lr, err := tracer.NewLocalFileReader(localDir)
-		if err != nil {
-			return WorkflowOutput{}, fmt.Errorf("failed to open local repository: %w", err)
-		}
-		reader = lr
 	} else {
-		httpRepo, ok := repo.(*github.HTTPRepository)
-		if !ok || httpRepo == nil {
-			httpRepo = github.NewHTTPRepository()
+		displayTracer = "AST Syntax"
+		var reader tracer.FileReader
+		if input.IsLocal() {
+			localDir := input.Repo
+			if strings.TrimSpace(localDir) == "" {
+				localDir = "."
+			}
+			lr, err := tracer.NewLocalFileReader(localDir)
+			if err != nil {
+				return WorkflowOutput{}, fmt.Errorf("failed to open local repository: %w", err)
+			}
+			reader = lr
+		} else {
+			httpRepo, ok := repo.(*github.HTTPRepository)
+			if !ok || httpRepo == nil {
+				httpRepo = github.NewHTTPRepository()
+			}
+			reader = github.NewTreeReader(httpRepo, input.Repo, input.Branch)
 		}
-		reader = github.NewTreeReader(httpRepo, input.Repo, input.Branch)
+		tr = tracer.NewTracer(reader, tracerCfg)
 	}
 
 	// --- STEP 2: Trace Dependencies (Traced Sub-step) ---
-	cfg.Progress.Start(fmt.Sprintf("Tracing end-to-end dependencies from %s...", input.EntryFile))
+	cfg.Progress.Start(fmt.Sprintf("Tracing end-to-end dependencies from %s [%s]...", input.EntryFile, displayTracer))
 	traceRes, err := genkit.Run(ctx, "traceSourceFiles", func() (*tracer.TraceResult, error) {
-		tr := tracer.NewTracer(reader, tracer.Config{
-			MaxDepth:        input.MaxDepth,
-			MaxBytes:        DefaultMaxTextBytes,
-			IncludeSiblings: input.IncludeSiblings,
-		})
 		return tr.Trace(ctx, input.EntryFile)
 	})
 	if err != nil {

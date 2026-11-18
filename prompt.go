@@ -195,6 +195,8 @@ func DefaultAnalysisOutputDir(targetPath string, genTime ...time.Time) string {
 	return filepath.Join("report", year, month, user, repoName, "analysis")
 }
 
+var gitRemoteOwnerFinder = getGitRemoteOwner
+
 // ExtractUserAndRepo parses user/owner and repository name from a repo string.
 // For remote repos (e.g. "owner/repo"), it returns ("owner", "repo").
 // For local repository directory paths, it attempts to extract the owner from git remote origin;
@@ -206,7 +208,7 @@ func ExtractUserAndRepo(repo string) (string, string) {
 		if repoName == "" || repoName == "." || repoName == "/" {
 			repoName = "local"
 		}
-		if owner := getGitRemoteOwner(trimmed); owner != "" {
+		if owner := gitRemoteOwnerFinder(trimmed); owner != "" {
 			return owner, repoName
 		}
 		if u := os.Getenv("USER"); strings.TrimSpace(u) != "" {
@@ -225,7 +227,7 @@ func ExtractUserAndRepo(repo string) (string, string) {
 	if repoName == "" || repoName == "." || repoName == "/" {
 		repoName = "local"
 	}
-	if owner := getGitRemoteOwner(trimmed); owner != "" {
+	if owner := gitRemoteOwnerFinder(trimmed); owner != "" {
 		return owner, repoName
 	}
 	if u := os.Getenv("USER"); strings.TrimSpace(u) != "" {

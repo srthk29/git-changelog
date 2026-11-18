@@ -1048,3 +1048,78 @@ func main() {}
 		t.Errorf("writtenData missing expected summary")
 	}
 }
+
+func TestDefineSummarizeCommitsFlow_FeatureTrace_WithCallGraphTracer(t *testing.T) {
+	tempDir := t.TempDir()
+
+	goMod := `module example.com/cgflow
+go 1.22
+`
+	entryGo := `package main
+import "example.com/cgflow/svc"
+func main() {
+	svc.Run()
+}
+`
+	svcGo := `package svc
+func Run() {}
+`
+	unusedGo := `package unused
+func Unrelated() {}
+`
+	if err := os.WriteFile(filepath.Join(tempDir, "go.mod"), []byte(goMod), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "main.go"), []byte(entryGo), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(tempDir, "svc"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "svc", "svc.go"), []byte(svcGo), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(tempDir, "unused"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "unused", "unused.go"), []byte(unusedGo), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	g := genkit.Init(ctx)
+
+	mockGenerator := func(ctx context.Context, g *genkit.Genkit, prompt string) (string, error) {
+		return "CallGraph traced summary", nil
+	}
+
+	flow := DefineSummarizeCommitsFlow(g, &mockGithubRepository{},
+		WithSummaryGenerator(mockGenerator),
+	)
+
+	out, err := flow.Run(ctx, RepoCommitInput{
+		Repo:        tempDir,
+		SourceType:  "local",
+		EntryFile:   "main.go",
+		TracerMode:  "callgraph",
+		SummaryMode: "short",
+	})
+	if err != nil {
+		t.Fatalf("flow.Run failed: %v", err)
+	}
+
+	matched := make(map[string]bool)
+	for _, f := range out.MatchedFiles {
+		matched[f] = true
+	}
+
+	if !matched["main.go"] {
+		t.Errorf("expected main.go in matched files")
+	}
+	if !matched["svc/svc.go"] {
+		t.Errorf("expected svc/svc.go in matched files")
+	}
+	if matched["unused/unused.go"] {
+		t.Errorf("unused/unused.go should NOT be matched in callgraph trace")
+	}
+}

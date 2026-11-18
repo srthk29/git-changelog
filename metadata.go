@@ -405,7 +405,14 @@ func BuildFeatureFlowMetadataHeader(input RepoCommitInput, files []SourceFile, s
 	// 6. Entry-Point File
 	builder.WriteString(fmt.Sprintf("- **Entry-Point File:** %s\n", input.EntryFile))
 
-	// 7. Total Connected Files & Size
+	// 7. Tracer Engine
+	tracerEngine := "SSA/CHA Call Graph (Go Compiler Frontend)"
+	if !input.UseCallGraph() {
+		tracerEngine = "AST Syntax Parser"
+	}
+	builder.WriteString(fmt.Sprintf("- **Tracer Engine:** %s\n", tracerEngine))
+
+	// 8. Total Connected Files & Size
 	var fileNames []string
 	var totalBytes int64
 	for _, f := range files {
@@ -414,20 +421,20 @@ func BuildFeatureFlowMetadataHeader(input RepoCommitInput, files []SourceFile, s
 	}
 	builder.WriteString(fmt.Sprintf("- **Traced Files & Size:** %d file(s) (%s)\n", len(files), FormatBytes(totalBytes)))
 
-	// 8. File(s)
+	// 9. File(s)
 	builder.WriteString(fmt.Sprintf("- **File(s):** %s\n", FormatFileNames(fileNames, 10)))
 
-	// 9. Summary Mode
+	// 10. Summary Mode
 	modeStr := "Executive"
 	if strings.EqualFold(summaryMode, "detailed") || summaryMode == "2" {
 		modeStr = "Detailed"
 	}
 	builder.WriteString(fmt.Sprintf("- **Summary Mode:** %s\n", modeStr))
 
-	// 10. Security Scan
+	// 11. Security Scan
 	builder.WriteString(fmt.Sprintf("- **Security Scan:** %s\n", FormatSecurityScan(leaksCount)))
 
-	// 11. Git Context
+	// 12. Git Context
 	gitDir := input.Repo
 	if !filepath.IsAbs(gitDir) {
 		gitDir = "."
