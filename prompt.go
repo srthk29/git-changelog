@@ -307,13 +307,15 @@ func BuildSummaryPrompt(repo, branch, startDate, endDate, summaryMode string, co
 		styleInstruction = fmt.Sprintf(`Provide a comprehensive, senior staff engineer-level technical summary of the activity for %s %s.
 Strictly adhere to the following 5 structural requirements:
 
+LIST FORMATTING MANDATE: All bullet points and list items across ALL sections (including TL;DR, Plain English Overview, and Resume Bullet Points) MUST be formatted as numbered/ordered lists ("1.", "2.", "3.", etc.) rather than unordered bullets ("*" or "-").
+
 1. TL;DR (Top Section - Required):
    - Begin immediately at the very top with a "### TL;DR" section.
-   - Provide exactly 3 to 4 concise, high-impact bullet points summarizing the core changes, engineering milestones, and primary accomplishments at a glance.
+   - Provide exactly 3 to 4 concise, high-impact bullet points as an ordered list (1., 2., 3., 4.) summarizing the core changes, engineering milestones, and primary accomplishments at a glance.
 
 2. Plain English Overview (Required):
    - Immediately follow with a section titled: "### Plain English Overview".
-   - Provide 3 to 5 clear bullet points summarizing the changes in plain English.
+   - Provide 3 to 5 clear bullet points as an ordered list (1., 2., 3., etc.) summarizing the changes in plain English.
    - Explain what was changed, added, or fixed in simple, accessible language that non-technical stakeholders (such as product managers, clients, or executives) can easily understand, without relying on dense technical jargon.
 
 %s
@@ -323,11 +325,12 @@ Strictly adhere to the following 5 structural requirements:
    - You MUST divide this section into TWO distinct subsections:
      1. "#### STAR Format (Execution & Quantifiable Impact)"
      2. "#### CARL Format (Strategic Leadership & Systemic Learning)"
-   - Under "#### STAR Format (Execution & Quantifiable Impact)", provide 2 to 3 high-impact bullet points following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") focusing on immediate technical execution and measurable outcomes:
-     `+"`* **[Action Verb + Technical Domain]**: Addressed [Situation/Task] by implementing [Action/Tech Stack], resulting in / achieving [Measurable Outcome / Architectural Result].`"+`
-   - Under "#### CARL Format (Strategic Leadership & Systemic Learning)", provide 2 to 3 high-impact bullet points focusing on architectural leadership, problem context, and lasting systemic learning:
-     `+"`* **[Action Verb + Technical Domain]**: Navigated [Context/Challenge] by engineering [Action/Tech Stack], delivering [Result], which established [Long-term Learning / Team-wide Standard / Reusable Pattern].`"+`
+   - Under "#### STAR Format (Execution & Quantifiable Impact)", provide 2 to 3 high-impact bullet points as an ordered list (1., 2., 3.) following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") focusing on immediate technical execution and measurable outcomes:
+     `+"`1. **[Action Verb + Technical Domain]**: Addressed [Situation/Task] by implementing [Action/Tech Stack], resulting in / achieving [Measurable Outcome / Architectural Result].`"+`
+   - Under "#### CARL Format (Strategic Leadership & Systemic Learning)", provide 2 to 3 high-impact bullet points as an ordered list (1., 2., 3.) focusing on architectural leadership, problem context, and lasting systemic learning:
+     `+"`1. **[Action Verb + Technical Domain]**: Navigated [Context/Challenge] by engineering [Action/Tech Stack], delivering [Result], which established [Long-term Learning / Team-wide Standard / Reusable Pattern].`"+`
    - Strictly adhere to modern FAANG / Tier-1 engineering resume and ATS standards across BOTH subsections:
+     * Structure & Numbering: Format each point as an ordered list item (1., 2., etc.) beginning with a bolded action verb and technical domain hook.
      * ZERO FILE PATHS / CV-READY: DO NOT cite specific source code file names, script names, directory paths, or file extensions (e.g., never mention 'main.go', 'tracer/tracer.go', 'service.go', '.yaml', etc.). Translate code changes into system architectures, domain services, engines, pipelines, or architectural components (e.g., "AST dependency resolution engine", "high-throughput streaming pipeline", "model orchestration layer").
      * Anti-Hallucination for Metrics: Ground all metrics strictly in verifiable facts from the commits and diffs (e.g. lines of boilerplate eliminated, batch sizes or capacity increased, test cases added). If no quantitative production metrics are present in the diff, articulate concrete architectural outcomes (e.g., eliminated race conditions, enabled non-interactive CI automation, prevented secret exposure, ensured thread safety) instead of fabricating synthetic percentages or latency numbers.
      * Senior/Staff Competencies: Emphasize technical leadership, architectural decisions, system reliability, maintainability, scalability, and developer velocity.
@@ -336,22 +339,24 @@ Strictly adhere to the following 5 structural requirements:
 			repoDesc, dateDesc, commitFormatting)
 	} else {
 		if local {
-			styleInstruction = `Provide a concise, high-level executive summary in plain English (3-5 bullet points maximum) capturing the core changes made without low-level file clutter.
-Include a dedicated "### Plain English Overview" section with bullet points summarizing the changes in plain English for non-technical readers.
+			styleInstruction = `Provide a concise, high-level executive summary in plain English as a numbered list (1-3 ordered points: 1., 2., 3.) capturing the core changes made without low-level file clutter.
+Include a dedicated "### Plain English Overview" section with ordered points (1., 2., 3.) summarizing the changes in plain English for non-technical readers.
 Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing two distinct subsections:
-- "#### STAR Format (Execution & Quantifiable Impact)" with 1-2 bullet points following the Google X-Y-Z formula: ` + "`* **[Action Verb + Technical Domain]**: Addressed [Task] by implementing [Action], resulting in [Result].`" + `
-- "#### CARL Format (Strategic Leadership & Systemic Learning)" with 1-2 bullet points: ` + "`* **[Action Verb + Technical Domain]**: Resolved [Context] by engineering [Action], delivering [Result], establishing [Learning/Standard].`" + `
+- "#### STAR Format (Execution & Quantifiable Impact)" with 1-2 ordered points (1., 2.) following the Google X-Y-Z formula: ` + "`1. **[Action Verb + Technical Domain]**: Addressed [Task] by implementing [Action], resulting in [Result].`" + `
+- "#### CARL Format (Strategic Leadership & Systemic Learning)" with 1-2 ordered points (1., 2.): ` + "`1. **[Action Verb + Technical Domain]**: Resolved [Context] by engineering [Action], delivering [Result], establishing [Learning/Standard].`" + `
+- ORDERED LISTS ONLY: All list items across all sections MUST be formatted as numbered/ordered lists (1., 2., 3.) rather than unordered bullets (* or -).
 - ZERO FILE PATHS: NEVER mention specific file names, directory paths, or file extensions (e.g. no .go, .json files); describe changes in terms of high-level architectural components, systems, and domain capabilities.
 - Ground metrics strictly in verifiable facts from the commits/diffs, avoiding fabricated percentages or latency numbers.
 - Emphasize architectural decisions, concrete technologies/patterns used, and tangible engineering outcomes.
 - Use strong senior action verbs (e.g. "Architected", "Engineered", "Hardened", "Decoupled", "Optimized", "Standardized").
 If you mention any commit ID or hash, format it as inline code (e.g. ` + "`1d3ae6f`" + `). Do not create hyperlinks or URLs.`
 		} else {
-			styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary in plain English (3-5 bullet points maximum) capturing the core changes made without low-level file clutter.
-Include a dedicated "### Plain English Overview" section with bullet points summarizing the changes in plain English for non-technical readers.
+			styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary in plain English as a numbered list (1-3 ordered points: 1., 2., 3.) capturing the core changes made without low-level file clutter.
+Include a dedicated "### Plain English Overview" section with ordered points (1., 2., 3.) summarizing the changes in plain English for non-technical readers.
 Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing two distinct subsections:
-- "#### STAR Format (Execution & Quantifiable Impact)" with 1-2 bullet points following the Google X-Y-Z formula: `+"`* **[Action Verb + Technical Domain]**: Addressed [Task] by implementing [Action], resulting in [Result].`"+`
-- "#### CARL Format (Strategic Leadership & Systemic Learning)" with 1-2 bullet points: `+"`* **[Action Verb + Technical Domain]**: Resolved [Context] by engineering [Action], delivering [Result], establishing [Learning/Standard].`"+`
+- "#### STAR Format (Execution & Quantifiable Impact)" with 1-2 ordered points (1., 2.) following the Google X-Y-Z formula: `+"`1. **[Action Verb + Technical Domain]**: Addressed [Task] by implementing [Action], resulting in [Result].`"+`
+- "#### CARL Format (Strategic Leadership & Systemic Learning)" with 1-2 ordered points (1., 2.): `+"`1. **[Action Verb + Technical Domain]**: Resolved [Context] by engineering [Action], delivering [Result], establishing [Learning/Standard].`"+`
+- ORDERED LISTS ONLY: All list items across all sections MUST be formatted as numbered/ordered lists (1., 2., 3.) rather than unordered bullets (* or -).
 - ZERO FILE PATHS: NEVER mention specific file names, directory paths, or file extensions (e.g. no .go, .json files); describe changes in terms of high-level architectural components, systems, and domain capabilities.
 - Ground metrics strictly in verifiable facts from the commits/diffs, avoiding fabricated percentages or latency numbers.
 - Emphasize architectural decisions, concrete technologies/patterns used, and tangible engineering outcomes.
@@ -389,13 +394,15 @@ func BuildFileAnalysisPrompt(targetName, summaryMode string, files []SourceFile)
 		styleInstruction = fmt.Sprintf(`Provide a comprehensive, senior staff engineer-level technical breakdown of %s based strictly on the provided file contents.
 Strictly adhere to the following 5 structural requirements:
 
+LIST FORMATTING MANDATE: All bullet points and list items across ALL sections (including TL;DR, Plain English Overview, and Resume Bullet Points) MUST be formatted as numbered/ordered lists ("1.", "2.", "3.", etc.) rather than unordered bullets ("*" or "-").
+
 1. TL;DR (Top Section - Required):
    - Begin immediately at the very top with a "### TL;DR" section.
-   - Provide exactly 3 to 4 concise, high-impact bullet points summarizing the core responsibilities, technology stack, and primary engineering architecture of the component at a glance.
+   - Provide exactly 3 to 4 concise, high-impact bullet points as an ordered list (1., 2., 3., 4.) summarizing the core responsibilities, technology stack, and primary engineering architecture of the component at a glance.
 
 2. Plain English Overview (Required):
    - Immediately follow with a section titled: "### Plain English Overview".
-   - Provide 3 to 5 clear bullet points summarizing the codebase and component in plain English.
+   - Provide 3 to 5 clear bullet points as an ordered list (1., 2., 3., etc.) summarizing the codebase and component in plain English.
    - Explain what the code does, its purpose, and core workflows in simple, accessible language that non-technical stakeholders (such as product managers, clients, or executives) can easily understand, without relying on dense technical jargon.
 
 3. In-Depth Component & Codebase Breakdown (Middle Section - Required):
@@ -412,22 +419,24 @@ Strictly adhere to the following 5 structural requirements:
    - You MUST divide this section into TWO distinct subsections:
      1. "#### STAR Format (Execution & Quantifiable Impact)"
      2. "#### CARL Format (Strategic Leadership & Systemic Learning)"
-   - Under "#### STAR Format (Execution & Quantifiable Impact)", provide 2 to 3 high-impact bullet points following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") focusing on immediate technical execution and measurable outcomes:
-     `+"`* **[Action Verb + Technical Domain]**: Addressed [Situation/Task] by implementing [Action/Tech Stack], resulting in / achieving [Measurable Outcome / Architectural Result].`"+`
-   - Under "#### CARL Format (Strategic Leadership & Systemic Learning)", provide 2 to 3 high-impact bullet points focusing on architectural leadership, problem context, and lasting systemic learning:
-     `+"`* **[Action Verb + Technical Domain]**: Navigated [Context/Challenge] by engineering [Action/Tech Stack], delivering [Result], which established [Long-term Learning / Team-wide Standard / Reusable Pattern].`"+`
+   - Under "#### STAR Format (Execution & Quantifiable Impact)", provide 2 to 3 high-impact bullet points as an ordered list (1., 2., 3.) following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") focusing on immediate technical execution and measurable outcomes:
+     `+"`1. **[Action Verb + Technical Domain]**: Addressed [Situation/Task] by implementing [Action/Tech Stack], resulting in / achieving [Measurable Outcome / Architectural Result].`"+`
+   - Under "#### CARL Format (Strategic Leadership & Systemic Learning)", provide 2 to 3 high-impact bullet points as an ordered list (1., 2., 3.) focusing on architectural leadership, problem context, and lasting systemic learning:
+     `+"`1. **[Action Verb + Technical Domain]**: Navigated [Context/Challenge] by engineering [Action/Tech Stack], delivering [Result], which established [Long-term Learning / Team-wide Standard / Reusable Pattern].`"+`
    - Strictly adhere to modern FAANG / Tier-1 engineering resume and ATS standards across BOTH subsections:
+     * Structure & Numbering: Format each point as an ordered list item (1., 2., etc.) beginning with a bolded action verb and technical domain hook.
      * ZERO FILE PATHS / CV-READY: DO NOT cite specific source code file names, script names, directory paths, or file extensions (e.g., never mention 'main.go', 'tracer.go', '.yaml', etc.). Translate code structures into system architectures, domain services, or architectural components.
-     * Anti-Hallucination for Metrics: Ground all metrics [Y] strictly in verifiable facts from the analyzed code (e.g. lines eliminated, APIs exposed, concurrency limits, test coverage). If no quantitative production metrics are present in the code, articulate concrete architectural outcomes (e.g., thread safety, clean domain abstractions, loose coupling, deterministic error handling) instead of fabricating synthetic percentages or latency numbers.
+     * Anti-Hallucination for Metrics: Ground all metrics strictly in verifiable facts from the analyzed code (e.g. lines eliminated, APIs exposed, concurrency limits, test coverage). If no quantitative production metrics are present in the code, articulate concrete architectural outcomes (e.g., thread safety, clean domain abstractions, loose coupling, deterministic error handling) instead of fabricating synthetic percentages or latency numbers.
      * Senior/Staff Competencies: Emphasize technical leadership, architectural decisions, system reliability, maintainability, scalability, and developer velocity.
      * Technical Keyword Density: Explicitly embed specific technologies, packages, protocols, design patterns, and Go primitives used (e.g., streaming decoders, concurrency primitives, middleware, worker pools, interfaces).
      * Power Action Verbs: Use strong senior engineering verbs (e.g. "Architected", "Spearheaded", "Engineered", "Designed", "Hardened", "Decoupled", "Orchestrated", "Standardized", "Pioneered", "Automated", "Optimized", "Refactored").`, targetName)
 	} else {
-		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary (3-5 bullet points) capturing what %s does, its primary modules, and core architectural responsibilities without low-level file clutter.
-Include a dedicated "### Plain English Overview" section with bullet points summarizing the code/component in plain English for non-technical stakeholders.
+		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary as a numbered list (3-5 ordered points: 1., 2., 3.) capturing what %s does, its primary modules, and core architectural responsibilities without low-level file clutter.
+Include a dedicated "### Plain English Overview" section with ordered points (1., 2., 3.) summarizing the code/component in plain English for non-technical stakeholders.
 Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing two distinct subsections:
-- "#### STAR Format (Execution & Quantifiable Impact)" with 1-2 bullet points following the Google X-Y-Z formula: `+"`* **[Action Verb + Technical Domain]**: Addressed [Task] by implementing [Action], resulting in [Result].`"+`
-- "#### CARL Format (Strategic Leadership & Systemic Learning)" with 1-2 bullet points: `+"`* **[Action Verb + Technical Domain]**: Resolved [Context] by engineering [Action], delivering [Result], establishing [Learning/Standard].`"+`
+- "#### STAR Format (Execution & Quantifiable Impact)" with 1-2 ordered points (1., 2.) following the Google X-Y-Z formula: `+"`1. **[Action Verb + Technical Domain]**: Addressed [Task] by implementing [Action], resulting in [Result].`"+`
+- "#### CARL Format (Strategic Leadership & Systemic Learning)" with 1-2 ordered points (1., 2.): `+"`1. **[Action Verb + Technical Domain]**: Resolved [Context] by engineering [Action], delivering [Result], establishing [Learning/Standard].`"+`
+- ORDERED LISTS ONLY: All list items across all sections MUST be formatted as numbered/ordered lists (1., 2., 3.) rather than unordered bullets (* or -).
 - ZERO FILE PATHS: NEVER mention specific file names, directory paths, or file extensions (e.g. no .go files); describe components in terms of architectural systems, domain responsibilities, and design patterns.
 - Ground metrics strictly in verifiable facts from the analyzed code, avoiding fabricated percentages or latency numbers.
 - Emphasize architectural decisions, concrete technologies/patterns used, and tangible engineering outcomes.
@@ -508,13 +517,15 @@ func BuildFeatureFlowPrompt(repo, branch, entryFile, modulePath, summaryMode str
 		styleInstruction = fmt.Sprintf(`Provide a comprehensive, senior staff architect-level technical explanation and end-to-end feature documentation of %s based strictly on the provided file slice.
 Strictly adhere to the following 7 structural requirements:
 
+LIST FORMATTING MANDATE: All bullet points and list items across ALL sections (including TL;DR, Plain English Overview, and Resume Bullet Points) MUST be formatted as numbered/ordered lists ("1.", "2.", "3.", etc.) rather than unordered bullets ("*" or "-").
+
 1. TL;DR (Top Section - Required):
    - Begin immediately at the very top with a "### TL;DR" section.
-   - Provide exactly 3 to 4 concise, high-impact bullet points summarizing what this feature does, its architectural slice, technology stack, and primary design pattern at a glance.
+   - Provide exactly 3 to 4 concise, high-impact bullet points as an ordered list (1., 2., 3., 4.) summarizing what this feature does, its architectural slice, technology stack, and primary design pattern at a glance.
 
 2. Plain English Overview (Required):
    - Immediately follow with a section titled: "### Plain English Overview".
-   - Provide 3 to 5 clear bullet points explaining what this feature does in plain English.
+   - Provide 3 to 5 clear bullet points as an ordered list (1., 2., 3., etc.) explaining what this feature does in plain English.
    - Clarify the business and functional purpose for non-technical stakeholders (product managers, clients, or executives) without technical jargon.
 
 3. End-to-End Execution Flow & Call Graph (Required):
@@ -544,23 +555,25 @@ Strictly adhere to the following 7 structural requirements:
    - You MUST divide this section into TWO distinct subsections:
      1. "#### STAR Format (Execution & Quantifiable Impact)"
      2. "#### CARL Format (Strategic Leadership & Systemic Learning)"
-   - Under "#### STAR Format (Execution & Quantifiable Impact)", provide 2 to 3 high-impact bullet points following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") focusing on immediate technical execution and measurable outcomes:
-     `+"`* **[Action Verb + Technical Domain]**: Addressed [Situation/Task] by implementing [Action/Tech Stack], resulting in / achieving [Measurable Outcome / Architectural Result].`"+`
-   - Under "#### CARL Format (Strategic Leadership & Systemic Learning)", provide 2 to 3 high-impact bullet points focusing on architectural leadership, problem context, and lasting systemic learning:
-     `+"`* **[Action Verb + Technical Domain]**: Navigated [Context/Challenge] by engineering [Action/Tech Stack], delivering [Result], which established [Long-term Learning / Team-wide Standard / Reusable Pattern].`"+`
+   - Under "#### STAR Format (Execution & Quantifiable Impact)", provide 2 to 3 high-impact bullet points as an ordered list (1., 2., 3.) following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") focusing on immediate technical execution and measurable outcomes:
+     `+"`1. **[Action Verb + Technical Domain]**: Addressed [Situation/Task] by implementing [Action/Tech Stack], resulting in / achieving [Measurable Outcome / Architectural Result].`"+`
+   - Under "#### CARL Format (Strategic Leadership & Systemic Learning)", provide 2 to 3 high-impact bullet points as an ordered list (1., 2., 3.) focusing on architectural leadership, problem context, and lasting systemic learning:
+     `+"`1. **[Action Verb + Technical Domain]**: Navigated [Context/Challenge] by engineering [Action/Tech Stack], delivering [Result], which established [Long-term Learning / Team-wide Standard / Reusable Pattern].`"+`
    - Strictly adhere to modern FAANG / Tier-1 engineering resume and ATS standards across BOTH subsections:
+     * Structure & Numbering: Format each point as an ordered list item (1., 2., etc.) beginning with a bolded action verb and technical domain hook.
      * ZERO FILE PATHS / CV-READY: DO NOT cite specific source code file names, script names, directory paths, or file extensions (e.g., never mention 'main.go', 'entry.go', '.yaml', etc.). Frame achievements in terms of end-to-end domain capabilities, subsystems, protocols, and architectural workflows.
      * Anti-Hallucination for Metrics: Ground all metrics strictly in verifiable facts from the analyzed code (e.g., API contracts established, lines refactored, architectural isolation achieved). Avoid fabricating synthetic percentages or latency numbers.
      * Senior/Staff Competencies: Emphasize technical leadership, architectural decisions, system reliability, maintainability, scalability, and clean abstractions.
      * Technical Keyword Density: Explicitly embed specific Go primitives, interfaces, concurrency constructs, and design patterns used.
      * Power Action Verbs: Use strong senior engineering verbs (e.g. "Architected", "Spearheaded", "Engineered", "Designed", "Hardened", "Decoupled", "Orchestrated", "Standardized", "Pioneered", "Automated", "Optimized", "Refactored").`, entryFile, entryFile)
 	} else {
-		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive architectural summary of %s (3-5 bullet points) capturing what this feature does, its primary modules, and core architectural responsibilities without low-level code clutter.
-Include a dedicated "### Plain English Overview" section with 3-5 bullet points explaining the feature in plain English for non-technical stakeholders.
+		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive architectural summary of %s as a numbered list (3-5 ordered points: 1., 2., 3.) capturing what this feature does, its primary modules, and core architectural responsibilities without low-level code clutter.
+Include a dedicated "### Plain English Overview" section with 3-5 ordered points (1., 2., 3.) explaining the feature in plain English for non-technical stakeholders.
 Include a concise Mermaid flowchart or sequence diagram showing the component flow from %s.
 Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing two distinct subsections:
-- "#### STAR Format (Execution & Quantifiable Impact)" with 1-2 bullet points following the Google X-Y-Z formula: `+"`* **[Action Verb + Technical Domain]**: Addressed [Task] by implementing [Action], resulting in [Result].`"+`
-- "#### CARL Format (Strategic Leadership & Systemic Learning)" with 1-2 bullet points: `+"`* **[Action Verb + Technical Domain]**: Resolved [Context] by engineering [Action], delivering [Result], establishing [Learning/Standard].`"+`
+- "#### STAR Format (Execution & Quantifiable Impact)" with 1-2 ordered points (1., 2.) following the Google X-Y-Z formula: `+"`1. **[Action Verb + Technical Domain]**: Addressed [Task] by implementing [Action], resulting in [Result].`"+`
+- "#### CARL Format (Strategic Leadership & Systemic Learning)" with 1-2 ordered points (1., 2.): `+"`1. **[Action Verb + Technical Domain]**: Resolved [Context] by engineering [Action], delivering [Result], establishing [Learning/Standard].`"+`
+- ORDERED LISTS ONLY: All list items across all sections MUST be formatted as numbered/ordered lists (1., 2., 3.) rather than unordered bullets (* or -).
 - ZERO FILE PATHS: NEVER mention specific file names, directory paths, or file extensions (e.g. no .go files); describe the feature in terms of architectural workflows, subsystems, and domain capabilities.
 - Ground metrics strictly in verifiable facts from the analyzed code.
 - Emphasize architectural decisions and concrete technologies/patterns used.`, entryFile, entryFile)

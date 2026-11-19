@@ -174,6 +174,7 @@ func TestBuildFileAnalysisPrompt(t *testing.T) {
 			"ZERO FILE PATHS",
 			"STAR Format",
 			"CARL Format",
+			"LIST FORMATTING MANDATE",
 		}
 		for _, sec := range expectedSections {
 			if !strings.Contains(prompt, sec) {
@@ -204,6 +205,9 @@ func TestBuildFileAnalysisPrompt(t *testing.T) {
 		}
 		if !strings.Contains(prompt, "CARL Format") {
 			t.Errorf("expected short mode prompt to contain 'CARL Format'")
+		}
+		if !strings.Contains(prompt, "ORDERED LISTS ONLY") {
+			t.Errorf("expected short mode prompt to contain 'ORDERED LISTS ONLY'")
 		}
 	})
 }

@@ -81,6 +81,12 @@ func TestBuildSummaryPrompt(t *testing.T) {
 		if !strings.Contains(prompt, "CARL Format") {
 			t.Errorf("expected prompt to require CARL Format in resume section, got:\n%s", prompt)
 		}
+		if !strings.Contains(prompt, "LIST FORMATTING MANDATE") {
+			t.Errorf("expected prompt to include LIST FORMATTING MANDATE, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "ordered list (1., 2., 3., 4.)") {
+			t.Errorf("expected prompt to require ordered list for TL;DR, got:\n%s", prompt)
+		}
 
 		// Context details: repo, branch, dates
 		if !strings.Contains(prompt, "srthk29/RSSGenkitWorkflow (branch: main)") {
@@ -117,6 +123,9 @@ func TestBuildSummaryPrompt(t *testing.T) {
 		}
 		if !strings.Contains(prompt, "CARL Format") {
 			t.Errorf("expected CARL Format in short mode prompt, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "ORDERED LISTS ONLY") {
+			t.Errorf("expected ORDERED LISTS ONLY instruction in short mode prompt, got:\n%s", prompt)
 		}
 		if !strings.Contains(prompt, "Google X-Y-Z formula") {
 			t.Errorf("expected Google X-Y-Z formula in short mode prompt, got:\n%s", prompt)
@@ -335,6 +344,9 @@ func TestBuildFeatureFlowPrompt(t *testing.T) {
 	if !strings.Contains(prompt, "STAR Format") || !strings.Contains(prompt, "CARL Format") {
 		t.Errorf("expected feature flow prompt to instruct STAR and CARL formats")
 	}
+	if !strings.Contains(prompt, "LIST FORMATTING MANDATE") {
+		t.Errorf("expected feature flow prompt to instruct LIST FORMATTING MANDATE")
+	}
 
 	shortPrompt := BuildFeatureFlowPrompt("example/shop", "main", "cmd/api/handler.go", "github.com/example/shop", "short", callGraph, files)
 	if !strings.Contains(shortPrompt, "ZERO FILE PATHS") {
@@ -342,5 +354,8 @@ func TestBuildFeatureFlowPrompt(t *testing.T) {
 	}
 	if !strings.Contains(shortPrompt, "STAR Format") || !strings.Contains(shortPrompt, "CARL Format") {
 		t.Errorf("expected short feature flow prompt to instruct STAR and CARL formats")
+	}
+	if !strings.Contains(shortPrompt, "ORDERED LISTS ONLY") {
+		t.Errorf("expected short feature flow prompt to instruct ORDERED LISTS ONLY")
 	}
 }
