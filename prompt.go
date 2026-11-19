@@ -320,12 +320,16 @@ Strictly adhere to the following 5 structural requirements:
 
 5. Resume Bullet Points for Senior Engineers (Bottom Section - Required):
    - Conclude with a dedicated section at the very bottom titled: "### Resume Bullet Points (Senior Engineer Impact)".
-   - Provide 3 to 5 high-impact bullet points that an engineer can directly add to their CV or resume for these changes.
-   - Strictly adhere to modern FAANG / Tier-1 engineering resume and ATS standards:
-     * Structure & Scannability: Each bullet point MUST begin with a bolded action verb and core capability/domain hook, following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]"):
-       `+"`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`"+`
+   - You MUST divide this section into TWO distinct subsections:
+     1. "#### STAR Format (Execution & Quantifiable Impact)"
+     2. "#### CARL Format (Strategic Leadership & Systemic Learning)"
+   - Under "#### STAR Format (Execution & Quantifiable Impact)", provide 2 to 3 high-impact bullet points following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") focusing on immediate technical execution and measurable outcomes:
+     `+"`* **[Action Verb + Technical Domain]**: Addressed [Situation/Task] by implementing [Action/Tech Stack], resulting in / achieving [Measurable Outcome / Architectural Result].`"+`
+   - Under "#### CARL Format (Strategic Leadership & Systemic Learning)", provide 2 to 3 high-impact bullet points focusing on architectural leadership, problem context, and lasting systemic learning:
+     `+"`* **[Action Verb + Technical Domain]**: Navigated [Context/Challenge] by engineering [Action/Tech Stack], delivering [Result], which established [Long-term Learning / Team-wide Standard / Reusable Pattern].`"+`
+   - Strictly adhere to modern FAANG / Tier-1 engineering resume and ATS standards across BOTH subsections:
      * ZERO FILE PATHS / CV-READY: DO NOT cite specific source code file names, script names, directory paths, or file extensions (e.g., never mention 'main.go', 'tracer/tracer.go', 'service.go', '.yaml', etc.). Translate code changes into system architectures, domain services, engines, pipelines, or architectural components (e.g., "AST dependency resolution engine", "high-throughput streaming pipeline", "model orchestration layer").
-     * Anti-Hallucination for Metrics: Ground all metrics [Y] strictly in verifiable facts from the commits and diffs (e.g. lines of boilerplate eliminated, batch sizes or capacity increased, test cases added). If no quantitative production metrics are present in the diff, articulate concrete architectural outcomes (e.g., eliminated race conditions, enabled non-interactive CI automation, prevented secret exposure, ensured thread safety) instead of fabricating synthetic percentages or latency numbers.
+     * Anti-Hallucination for Metrics: Ground all metrics strictly in verifiable facts from the commits and diffs (e.g. lines of boilerplate eliminated, batch sizes or capacity increased, test cases added). If no quantitative production metrics are present in the diff, articulate concrete architectural outcomes (e.g., eliminated race conditions, enabled non-interactive CI automation, prevented secret exposure, ensured thread safety) instead of fabricating synthetic percentages or latency numbers.
      * Senior/Staff Competencies: Emphasize technical leadership, architectural decisions, system reliability, maintainability, scalability, and developer velocity.
      * Technical Keyword Density: Explicitly embed specific technologies, packages, protocols, design patterns, and Go primitives used (e.g., streaming decoders, concurrency primitives, middleware, worker pools, interfaces).
      * Power Action Verbs: Use strong senior engineering verbs (e.g. "Architected", "Spearheaded", "Engineered", "Designed", "Hardened", "Decoupled", "Orchestrated", "Standardized", "Pioneered", "Automated", "Optimized", "Refactored").`,
@@ -334,8 +338,9 @@ Strictly adhere to the following 5 structural requirements:
 		if local {
 			styleInstruction = `Provide a concise, high-level executive summary in plain English (3-5 bullet points maximum) capturing the core changes made without low-level file clutter.
 Include a dedicated "### Plain English Overview" section with bullet points summarizing the changes in plain English for non-technical readers.
-Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing 2-3 high-impact bullet points adhering to modern FAANG / Tier-1 engineering resume and ATS standards:
-- Each bullet MUST begin with a bolded hook following the Google X-Y-Z formula: ` + "`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`" + `
+Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing two distinct subsections:
+- "#### STAR Format (Execution & Quantifiable Impact)" with 1-2 bullet points following the Google X-Y-Z formula: ` + "`* **[Action Verb + Technical Domain]**: Addressed [Task] by implementing [Action], resulting in [Result].`" + `
+- "#### CARL Format (Strategic Leadership & Systemic Learning)" with 1-2 bullet points: ` + "`* **[Action Verb + Technical Domain]**: Resolved [Context] by engineering [Action], delivering [Result], establishing [Learning/Standard].`" + `
 - ZERO FILE PATHS: NEVER mention specific file names, directory paths, or file extensions (e.g. no .go, .json files); describe changes in terms of high-level architectural components, systems, and domain capabilities.
 - Ground metrics strictly in verifiable facts from the commits/diffs, avoiding fabricated percentages or latency numbers.
 - Emphasize architectural decisions, concrete technologies/patterns used, and tangible engineering outcomes.
@@ -344,8 +349,9 @@ If you mention any commit ID or hash, format it as inline code (e.g. ` + "`1d3ae
 		} else {
 			styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary in plain English (3-5 bullet points maximum) capturing the core changes made without low-level file clutter.
 Include a dedicated "### Plain English Overview" section with bullet points summarizing the changes in plain English for non-technical readers.
-Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing 2-3 high-impact bullet points adhering to modern FAANG / Tier-1 engineering resume and ATS standards:
-- Each bullet MUST begin with a bolded hook following the Google X-Y-Z formula: `+"`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`"+`
+Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing two distinct subsections:
+- "#### STAR Format (Execution & Quantifiable Impact)" with 1-2 bullet points following the Google X-Y-Z formula: `+"`* **[Action Verb + Technical Domain]**: Addressed [Task] by implementing [Action], resulting in [Result].`"+`
+- "#### CARL Format (Strategic Leadership & Systemic Learning)" with 1-2 bullet points: `+"`* **[Action Verb + Technical Domain]**: Resolved [Context] by engineering [Action], delivering [Result], establishing [Learning/Standard].`"+`
 - ZERO FILE PATHS: NEVER mention specific file names, directory paths, or file extensions (e.g. no .go, .json files); describe changes in terms of high-level architectural components, systems, and domain capabilities.
 - Ground metrics strictly in verifiable facts from the commits/diffs, avoiding fabricated percentages or latency numbers.
 - Emphasize architectural decisions, concrete technologies/patterns used, and tangible engineering outcomes.
@@ -403,10 +409,14 @@ Strictly adhere to the following 5 structural requirements:
 
 5. Resume Bullet Points for Senior Engineers (Bottom Section - Required):
    - Conclude with a dedicated section at the very bottom titled: "### Resume Bullet Points (Senior Engineer Impact)".
-   - Provide 3 to 5 high-impact bullet points that an engineer can directly add to their CV or resume for these changes or components.
-   - Strictly adhere to modern FAANG / Tier-1 engineering resume and ATS standards:
-     * Structure & Scannability: Each bullet point MUST begin with a bolded action verb and core capability/domain hook, following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]"):
-       `+"`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`"+`
+   - You MUST divide this section into TWO distinct subsections:
+     1. "#### STAR Format (Execution & Quantifiable Impact)"
+     2. "#### CARL Format (Strategic Leadership & Systemic Learning)"
+   - Under "#### STAR Format (Execution & Quantifiable Impact)", provide 2 to 3 high-impact bullet points following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") focusing on immediate technical execution and measurable outcomes:
+     `+"`* **[Action Verb + Technical Domain]**: Addressed [Situation/Task] by implementing [Action/Tech Stack], resulting in / achieving [Measurable Outcome / Architectural Result].`"+`
+   - Under "#### CARL Format (Strategic Leadership & Systemic Learning)", provide 2 to 3 high-impact bullet points focusing on architectural leadership, problem context, and lasting systemic learning:
+     `+"`* **[Action Verb + Technical Domain]**: Navigated [Context/Challenge] by engineering [Action/Tech Stack], delivering [Result], which established [Long-term Learning / Team-wide Standard / Reusable Pattern].`"+`
+   - Strictly adhere to modern FAANG / Tier-1 engineering resume and ATS standards across BOTH subsections:
      * ZERO FILE PATHS / CV-READY: DO NOT cite specific source code file names, script names, directory paths, or file extensions (e.g., never mention 'main.go', 'tracer.go', '.yaml', etc.). Translate code structures into system architectures, domain services, or architectural components.
      * Anti-Hallucination for Metrics: Ground all metrics [Y] strictly in verifiable facts from the analyzed code (e.g. lines eliminated, APIs exposed, concurrency limits, test coverage). If no quantitative production metrics are present in the code, articulate concrete architectural outcomes (e.g., thread safety, clean domain abstractions, loose coupling, deterministic error handling) instead of fabricating synthetic percentages or latency numbers.
      * Senior/Staff Competencies: Emphasize technical leadership, architectural decisions, system reliability, maintainability, scalability, and developer velocity.
@@ -415,8 +425,9 @@ Strictly adhere to the following 5 structural requirements:
 	} else {
 		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive summary (3-5 bullet points) capturing what %s does, its primary modules, and core architectural responsibilities without low-level file clutter.
 Include a dedicated "### Plain English Overview" section with bullet points summarizing the code/component in plain English for non-technical stakeholders.
-Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing 2-3 high-impact bullet points adhering to modern FAANG / Tier-1 engineering resume and ATS standards:
-- Each bullet MUST begin with a bolded hook following the Google X-Y-Z formula: `+"`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`"+`
+Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing two distinct subsections:
+- "#### STAR Format (Execution & Quantifiable Impact)" with 1-2 bullet points following the Google X-Y-Z formula: `+"`* **[Action Verb + Technical Domain]**: Addressed [Task] by implementing [Action], resulting in [Result].`"+`
+- "#### CARL Format (Strategic Leadership & Systemic Learning)" with 1-2 bullet points: `+"`* **[Action Verb + Technical Domain]**: Resolved [Context] by engineering [Action], delivering [Result], establishing [Learning/Standard].`"+`
 - ZERO FILE PATHS: NEVER mention specific file names, directory paths, or file extensions (e.g. no .go files); describe components in terms of architectural systems, domain responsibilities, and design patterns.
 - Ground metrics strictly in verifiable facts from the analyzed code, avoiding fabricated percentages or latency numbers.
 - Emphasize architectural decisions, concrete technologies/patterns used, and tangible engineering outcomes.
@@ -530,10 +541,14 @@ Strictly adhere to the following 7 structural requirements:
 
 7. Resume Bullet Points for Senior Engineers (Bottom Section - Required):
    - Conclude with a dedicated section at the very bottom titled: "### Resume Bullet Points (Senior Engineer Impact)".
-   - Provide 3 to 5 high-impact bullet points that an engineer can directly add to their CV or resume for implementing or architecting this feature.
-   - Strictly adhere to modern FAANG / Tier-1 engineering resume and ATS standards:
-     * Structure & Scannability: Each bullet point MUST begin with a bolded action verb and core capability/domain hook, following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]"):
-       `+"`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`"+`
+   - You MUST divide this section into TWO distinct subsections:
+     1. "#### STAR Format (Execution & Quantifiable Impact)"
+     2. "#### CARL Format (Strategic Leadership & Systemic Learning)"
+   - Under "#### STAR Format (Execution & Quantifiable Impact)", provide 2 to 3 high-impact bullet points following the Google X-Y-Z formula ("Accomplished [X] as measured by [Y] by doing [Z]") focusing on immediate technical execution and measurable outcomes:
+     `+"`* **[Action Verb + Technical Domain]**: Addressed [Situation/Task] by implementing [Action/Tech Stack], resulting in / achieving [Measurable Outcome / Architectural Result].`"+`
+   - Under "#### CARL Format (Strategic Leadership & Systemic Learning)", provide 2 to 3 high-impact bullet points focusing on architectural leadership, problem context, and lasting systemic learning:
+     `+"`* **[Action Verb + Technical Domain]**: Navigated [Context/Challenge] by engineering [Action/Tech Stack], delivering [Result], which established [Long-term Learning / Team-wide Standard / Reusable Pattern].`"+`
+   - Strictly adhere to modern FAANG / Tier-1 engineering resume and ATS standards across BOTH subsections:
      * ZERO FILE PATHS / CV-READY: DO NOT cite specific source code file names, script names, directory paths, or file extensions (e.g., never mention 'main.go', 'entry.go', '.yaml', etc.). Frame achievements in terms of end-to-end domain capabilities, subsystems, protocols, and architectural workflows.
      * Anti-Hallucination for Metrics: Ground all metrics strictly in verifiable facts from the analyzed code (e.g., API contracts established, lines refactored, architectural isolation achieved). Avoid fabricating synthetic percentages or latency numbers.
      * Senior/Staff Competencies: Emphasize technical leadership, architectural decisions, system reliability, maintainability, scalability, and clean abstractions.
@@ -543,8 +558,9 @@ Strictly adhere to the following 7 structural requirements:
 		styleInstruction = fmt.Sprintf(`Provide a concise, high-level executive architectural summary of %s (3-5 bullet points) capturing what this feature does, its primary modules, and core architectural responsibilities without low-level code clutter.
 Include a dedicated "### Plain English Overview" section with 3-5 bullet points explaining the feature in plain English for non-technical stakeholders.
 Include a concise Mermaid flowchart or sequence diagram showing the component flow from %s.
-Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing 2-3 high-impact bullet points adhering to modern FAANG / Tier-1 engineering resume and ATS standards:
-- Each bullet MUST begin with a bolded hook following the Google X-Y-Z formula: `+"`* **[Action Verb + Technical Domain]**: Accomplished [X] by implementing [Z], resulting in / achieving [Y].`"+`
+Conclude with a dedicated "### Resume Bullet Points (Senior Engineer Impact)" section containing two distinct subsections:
+- "#### STAR Format (Execution & Quantifiable Impact)" with 1-2 bullet points following the Google X-Y-Z formula: `+"`* **[Action Verb + Technical Domain]**: Addressed [Task] by implementing [Action], resulting in [Result].`"+`
+- "#### CARL Format (Strategic Leadership & Systemic Learning)" with 1-2 bullet points: `+"`* **[Action Verb + Technical Domain]**: Resolved [Context] by engineering [Action], delivering [Result], establishing [Learning/Standard].`"+`
 - ZERO FILE PATHS: NEVER mention specific file names, directory paths, or file extensions (e.g. no .go files); describe the feature in terms of architectural workflows, subsystems, and domain capabilities.
 - Ground metrics strictly in verifiable facts from the analyzed code.
 - Emphasize architectural decisions and concrete technologies/patterns used.`, entryFile, entryFile)

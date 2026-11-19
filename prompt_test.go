@@ -75,6 +75,12 @@ func TestBuildSummaryPrompt(t *testing.T) {
 		if !strings.Contains(prompt, "ZERO FILE PATHS") {
 			t.Errorf("expected prompt to instruct ZERO FILE PATHS for resume bullet points, got:\n%s", prompt)
 		}
+		if !strings.Contains(prompt, "STAR Format") {
+			t.Errorf("expected prompt to require STAR Format in resume section, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "CARL Format") {
+			t.Errorf("expected prompt to require CARL Format in resume section, got:\n%s", prompt)
+		}
 
 		// Context details: repo, branch, dates
 		if !strings.Contains(prompt, "srthk29/RSSGenkitWorkflow (branch: main)") {
@@ -105,6 +111,12 @@ func TestBuildSummaryPrompt(t *testing.T) {
 		}
 		if !strings.Contains(prompt, "ZERO FILE PATHS") {
 			t.Errorf("expected ZERO FILE PATHS instruction in short mode prompt, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "STAR Format") {
+			t.Errorf("expected STAR Format in short mode prompt, got:\n%s", prompt)
+		}
+		if !strings.Contains(prompt, "CARL Format") {
+			t.Errorf("expected CARL Format in short mode prompt, got:\n%s", prompt)
 		}
 		if !strings.Contains(prompt, "Google X-Y-Z formula") {
 			t.Errorf("expected Google X-Y-Z formula in short mode prompt, got:\n%s", prompt)
@@ -320,9 +332,15 @@ func TestBuildFeatureFlowPrompt(t *testing.T) {
 	if !strings.Contains(prompt, "ZERO FILE PATHS") {
 		t.Errorf("expected feature flow prompt to instruct ZERO FILE PATHS for resume bullet points, got:\n%s", prompt)
 	}
+	if !strings.Contains(prompt, "STAR Format") || !strings.Contains(prompt, "CARL Format") {
+		t.Errorf("expected feature flow prompt to instruct STAR and CARL formats")
+	}
 
 	shortPrompt := BuildFeatureFlowPrompt("example/shop", "main", "cmd/api/handler.go", "github.com/example/shop", "short", callGraph, files)
 	if !strings.Contains(shortPrompt, "ZERO FILE PATHS") {
 		t.Errorf("expected short feature flow prompt to instruct ZERO FILE PATHS, got:\n%s", shortPrompt)
+	}
+	if !strings.Contains(shortPrompt, "STAR Format") || !strings.Contains(shortPrompt, "CARL Format") {
+		t.Errorf("expected short feature flow prompt to instruct STAR and CARL formats")
 	}
 }
