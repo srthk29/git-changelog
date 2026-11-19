@@ -162,9 +162,31 @@ Based on these findings, the following updates were introduced:
       * **TL;DR**: 3–4 concise bullet points summarizing system responsibilities and stack.
       * **In-Depth Component Breakdown**: Detailed file-by-file explanations with mandatory code snippets.
       * **System Architecture & Design Patterns**: Concurrency, worker pools, error handling boundaries.
-      * **Resume Bullet Points (Senior Engineer Impact)**: 3–5 Google X-Y-Z formula bullets ready for senior/staff engineering resumes.
+      * **Resume Bullet Points (Senior Engineer Impact)**: Google X-Y-Z formula bullets ready for senior/staff engineering resumes.
 
+20. **Whole-Program Static Call-Graph Tracing (`-entry`, `-tracer`):**
+    - **`DependencyTracer` Abstraction:** Unified interface satisfied by both `CallGraphTracer` (compiler-grade SSA/CHA) and `Tracer` (lightweight AST syntax).
+    - **Compiler-Grade SSA/CHA Analysis:** Leverages `golang.org/x/tools/go/ssa` and `golang.org/x/tools/go/callgraph/cha` to build whole-program call graphs. Precisely resolves method dispatches, polymorphic interface implementations, and transitive reachability without false positives.
+    - **Intelligent Pruning:** Accurately isolates relevant application files while pruning dead or uncalled sibling files into `SkippedFiles`.
+    - **Remote Repository Tracing:** Automatically falls back to transient shallow cloning (`git clone --depth 1`) when tracing remote GitHub repositories.
+    - **Mermaid Flowchart / Sequence Diagram Generation:** Automatically prompts Gemini to render validated `mermaid` flowcharts and sequence diagrams mapping execution from entry point to leaf functions.
 
+21. **Configurable LLM Models & Generation Tuning:**
+    - **Model Customization:** Supports setting primary and fallback Gemini models via CLI flags (`-model`, `-fallback-model`) or environment variables (`GENKIT_MODEL`, `GENKIT_FALLBACK_MODEL`).
+    - **Default Models:** Standardized on `googleai/gemini-4-hydrogen` as primary with `googleai/gemini-3.5-flash-lite` as automatic fallback.
+    - **Optimized Generation Parameters:** Hardcoded generation settings tuned for technical accuracy, code explanations, and structured summaries:
+      * `Temperature: 0.2` (minimizes hallucinations, enforces structural determinism)
+      * `TopP: 0.85`
+      * `TopK: 40`
+      * `ThinkingLevel: genai.ThinkingLevelMedium` with thoughts enabled.
+    - **Exact Model Metadata:** All generated markdown files include exact model headers (e.g. `- **LLM Model Name:** Gemini (googleai/gemini-4-hydrogen)`).
+
+22. **CV-Ready Resume Bullet Points in STAR & CARL Formats:**
+    - **Two Dedicated Subsections:** Every report generates resume bullet points categorized under:
+      * `#### 1. STAR Format (Execution & Quantifiable Impact)`: Google X-Y-Z formula focused on immediate execution and measurable metrics.
+      * `#### 2. CARL Format (Strategic Leadership & Systemic Learning)`: Context-Action-Result-Learning formula highlighting architectural maturity, post-mortems, and team-wide standards.
+    - **Strict Zero File Paths Mandate:** Eliminates raw file names (`main.go`, `tracer.go`, `.yaml`, etc.) from bullet points, translating code modifications into architectural components, engines, and domain services.
+    - **Ordered / Numbered Lists:** Enforces ordered/numbered lists (`1., 2., 3...`) across all sections (TL;DR, Plain English Overview, Executive Summary, and Resume Points) instead of unordered bullets (`*` or `-`).
 
 ---
 
@@ -173,7 +195,7 @@ Based on these findings, the following updates were introduced:
 ### Prerequisites
 * Go 1.24+
 * (Optional, but recommended) GitHub CLI (`gh`) installed and authenticated (`gh auth login`)
-* Git CLI installed (for local repository fetch)
+* Git CLI installed (for local repository fetch and remote feature trace)
 * (Optional, but recommended) Gitleaks CLI installed (e.g. `brew install gitleaks`)
 * Gemini API Key (`GEMINI_API_KEY`)
 * (Optional) GitHub Token (`GITHUB_TOKEN` — only required if using direct HTTP REST API without `gh`)
@@ -181,40 +203,206 @@ Based on these findings, the following updates were introduced:
 ### Environment Variables
 ```bash
 export GEMINI_API_KEY="your-gemini-api-key"
-export GITHUB_TOKEN="ghp_yourPersonalAccessToken"     # Optional, only needed for HTTP REST mode
-export GITHUB_USER_AGENT="YourAppOrUsername/1.0"      # Optional, defaults to GithubGenkitWorkflow/1.0
+export GITHUB_TOKEN="ghp_yourPersonalAccessToken"         # Optional, only needed for HTTP REST mode
+export GITHUB_USER_AGENT="YourAppOrUsername/1.0"          # Optional, defaults to GithubGenkitWorkflow/1.0
+export GENKIT_MODEL="googleai/gemini-4-hydrogen"          # Optional, default primary model
+export GENKIT_FALLBACK_MODEL="googleai/gemini-3.5-flash-lite" # Optional, default fallback model
 ```
 
-### Run the Application
+---
 
-#### Interactive Mode
+## 💻 Running the Workflows
+
+The CLI can be run interactively or fully automated via command line flags across three distinct workflow flows.
+
+### 1. Interactive Mode
+Run without arguments to launch the step-by-step interactive wizard:
 ```bash
 go run .
+# or use the pre-built binary
+./git-changelog
 ```
 
-When prompted:
-1. Choose analysis source: `[1] GitHub CLI (gh) [recommended]`, `[2] GitHub REST API (http)`, `[3] Local (Git repository)`, or `[4] Direct File(s) / Directory analysis`.
-2. Depending on the selected mode:
-   - **GitHub CLI / REST**: Enter GitHub repository in `owner/repo` format (e.g., `golang/go`) and branch name (or leave blank for default branch).
-   - **Local Git Repository**: Enter local repository directory path (e.g., `/path/to/myrepo` or `.`), which is validated for directory existence and `.git` presence, followed by branch name (or leave blank for current `HEAD`).
-   - **Direct File(s) / Directory**: Enter a file path, comma-separated files, or directory path (e.g., `main.go,cli.go` or `./scanner`).
-3. For git commit sources: enter start date in `YYYY-MM-DD` format and optional end date, followed by day boundary window.
-4. Choose summary mode (`short` executive summary or `detailed` technical review with code snippets & resume points).
-5. Optionally choose whether to export the output to a markdown file.
+The interactive menu will prompt for:
+1. **Analysis Source:**
+   * `[1] GitHub CLI (gh) [recommended, uses 'gh auth' login]`
+   * `[2] GitHub REST API (http) [uses GITHUB_TOKEN]`
+   * `[3] Local Git repository (commit history)`
+   * `[4] Direct File(s) / Directory analysis`
+   * `[5] End-to-End Feature Trace from Go Entry File`
+2. **Parameters:** Repository/file paths, branches, date ranges, tracer engine, summary mode (`short` vs `detailed`), and markdown export options.
 
-#### Non-Interactive / Scripted Mode
-```bash
-# Direct File / Directory Code Analysis
-go run . -path "./scanner" -mode detailed -write
-go run . -path "main.go, cli.go, prompt.go" -mode detailed -write
+---
 
-# Standard run with automatic GitHub CLI fetch and caching to .cache/github
-go run . -repo srthk29/rss-sqlite3 -source gh -start 2026-10-18 -end 2026-10-20 -day-window 6am -mode detailed -write -out-dir reports
+### 2. Command Line Options by Workflow Flow
 
-# Custom cache directory or bypass cache reading
-go run . -repo srthk29/rss-sqlite3 -start 2026-10-18 -cache-dir /tmp/my-gh-cache
-go run . -repo srthk29/rss-sqlite3 -start 2026-10-18 -no-cache
-```
+#### Flow 1: Git Commits Summarization Flow
+Fetches commits and code diffs across a date range, vets for secrets, and generates a structured summary with TL;DR, Plain English Overview, code diff snippets, commit links, and STAR/CARL resume points.
+
+* **Remote Repository via GitHub CLI (`gh`):**
+  ```bash
+  go run . -repo owner/repo -source gh -start 2026-10-18 -end 2026-10-20 -mode detailed -write
+  ```
+
+* **Remote Repository via GitHub REST API (`http`):**
+  ```bash
+  go run . -repo owner/repo -source http -start 2026-10-18 -end 2026-10-20 -mode detailed -write
+  ```
+
+* **Local Git Repository on Disk (`local`):**
+  ```bash
+  # Current working directory
+  go run . -repo . -source local -start 2026-10-15 -mode detailed -write
+
+  # Absolute or relative path
+  go run . -repo /Users/username/code/myproject -source local -start 2026-10-12 -end 2026-10-15 -mode detailed -write
+  ```
+
+* **Target Specific Branch:**
+  ```bash
+  go run . -repo owner/repo -branch feat/user-auth -start 2026-10-18 -write
+  ```
+
+* **Late-Night 6 AM Day Boundary Window & Custom Timezone:**
+  ```bash
+  # Attribute late-night commits between midnight and 5:59 AM to the previous calendar day
+  go run . -repo owner/repo -start 2026-10-18 -day-window 6am -tz "Asia/Kolkata" -write
+  ```
+
+* **Custom Output Directory & Filename:**
+  ```bash
+  go run . -repo owner/repo -start 2026-10-18 -out-dir ./reports/october -file "summary_oct18.md" -write
+  ```
+
+* **Caching & Offline Audit Control:**
+  ```bash
+  # Custom audit/cache directory
+  go run . -repo owner/repo -start 2026-10-18 -cache-dir /tmp/my-gh-cache
+
+  # Force fresh fetch while continuing to write audit records
+  go run . -repo owner/repo -start 2026-10-18 -no-cache
+  ```
+
+* **Strict Fail-On-Secrets Mode:**
+  ```bash
+  # Abort immediately if any sensitive keys/passwords are detected in commits or diffs
+  go run . -repo owner/repo -start 2026-10-18 -fail-on-secrets
+  ```
+
+---
+
+#### Flow 2: Direct File(s) & Directory Code Analysis Flow
+Directly ingests Go/source files or whole directories, vets for secrets, and produces an architectural breakdown with mandatory code snippets and STAR/CARL resume points.
+
+* **Single Source File:**
+  ```bash
+  go run . -path "main.go" -mode detailed -write
+  ```
+
+* **Multiple Comma-Separated Files:**
+  ```bash
+  go run . -path "main.go, cli.go, prompt.go" -mode detailed -write
+  ```
+
+* **Glob Pattern:**
+  ```bash
+  go run . -path "scanner/*.go" -mode detailed -write
+  ```
+
+* **Entire Directory / Package:**
+  ```bash
+  go run . -path "./scanner" -mode detailed -write
+  ```
+
+* **Custom Output Directory & Summary Mode:**
+  ```bash
+  go run . -path "./tracer" -mode short -write -out-dir ./docs/architecture
+  ```
+
+---
+
+#### Flow 3: End-to-End Feature Flow & Call-Graph Trace Flow
+Traces the execution flow and transitive dependencies from a Go entry point (e.g. CLI command or HTTP handler) to leaf modules, generating Mermaid sequence/flowchart diagrams, layer-by-layer breakdowns, error-handling reviews, and STAR/CARL resume points.
+
+* **Local Repository with Compiler-Grade Call Graph (`callgraph` — SSA/CHA):**
+  ```bash
+  # Traces whole-program reachability starting from cmd/api/handler.go in current repo
+  go run . -entry "cmd/api/handler.go" -tracer callgraph -mode detailed -write
+  ```
+
+* **Local Repository with Lightweight Syntax Tracer (`ast`):**
+  ```bash
+  # Fast syntax-level import matching
+  go run . -entry "cmd/api/handler.go" -tracer ast -mode detailed -write
+  ```
+
+* **Limit Transitive Traversal Depth:**
+  ```bash
+  # Traverses only 2 hops of transitive dependencies from the entry point
+  go run . -entry "cmd/api/handler.go" -depth 2 -mode detailed -write
+  ```
+
+* **Include Intra-Package Sibling Files:**
+  ```bash
+  # Also includes uncalled sibling files within touched packages
+  go run . -entry "cmd/api/handler.go" -siblings -mode detailed -write
+  ```
+
+* **Remote GitHub Repository (Automated Shallow Clone Fallback):**
+  ```bash
+  # Automatically clones repository shallowly, runs whole-program callgraph tracing, and generates report
+  go run . -repo owner/repo -entry "cmd/server/main.go" -tracer callgraph -mode detailed -write
+  ```
+
+* **Remote Repository on Specific Branch:**
+  ```bash
+  go run . -repo owner/repo -branch develop -entry "internal/worker/runner.go" -mode detailed -write
+  ```
+
+---
+
+#### Flow 4: Custom LLM Models & Fallbacks
+Override default models for any workflow flow:
+
+* **Specify Primary Gemini Model:**
+  ```bash
+  go run . -entry "main.go" -model "gemini-4-hydrogen" -mode detailed -write
+  ```
+
+* **Specify Primary and Fallback Models:**
+  ```bash
+  go run . -repo owner/repo -start 2026-10-18 -model "googleai/gemini-2.5-flash" -fallback-model "googleai/gemini-2.5-flash-lite" -write
+  ```
+
+---
+
+### 3. Complete CLI Flags Reference Table
+
+| Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `-repo` | `string` | `""` | GitHub repository (`owner/repo`) or local repository directory path (`.` or `/path/to/repo`). |
+| `-source` | `string` | `gh` (or `remote`) | Commit source type: `gh` (GitHub CLI), `http` (GitHub REST API), or `local` (local git repository). |
+| `-branch` | `string` | `""` | Branch name to target (defaults to repository default branch or current `HEAD`). |
+| `-start` | `string` | `""` | Start date in `YYYY-MM-DD` format (required for commit summarization). |
+| `-end` | `string` | `""` | End date in `YYYY-MM-DD` format (optional, defaults to current date). |
+| `-day-window` | `string` | `standard` | Day boundary window: `standard` (12:00 AM - 11:59 PM) or `6am` (6:00 AM - 5:59 AM next day for late-night work). |
+| `-tz` | `string` | `Asia/Kolkata` | Timezone identifier (e.g. `Asia/Kolkata`, `IST`, `UTC`, `America/New_York`). |
+| `-mode` | `string` | `short` | Summary mode: `detailed` (in-depth review, code snippets, breakdowns) or `short` (concise executive overview). |
+| `-write` | `bool` | `false` | Whether to write output to a markdown file on disk. |
+| `-out-dir` | `string` | `""` | Directory to save the output markdown file (defaults to `report/{year}/{month}/{user}/{repo}`). |
+| `-file` | `string` | `""` | Custom filename for the output markdown file (overrides automated naming). |
+| `-path` | `string` | `""` | File path, comma-separated files, or directory path for direct code analysis (Flow 2). |
+| `-entry` | `string` | `""` | Entry-point Go file path for symbol-aware transitive import & call-graph tracing (Flow 3). |
+| `-tracer` | `string` | `callgraph` | Tracer engine: `callgraph` (compiler-grade SSA/CHA call graph) or `ast` (syntax-only import matching). |
+| `-depth` | `int` | `0` | Maximum transitive dependency tracing depth (`0` for unlimited). |
+| `-siblings` | `bool` | `false` | Include intra-package sibling files during feature trace (default `false` for strict reachability). |
+| `-model` | `string` | `gemini-4-hydrogen` | Genkit LLM model name (overrides `GENKIT_MODEL` environment variable). |
+| `-fallback-model` | `string` | `gemini-3.5-flash-lite` | Genkit fallback LLM model name (overrides `GENKIT_FALLBACK_MODEL` environment variable). |
+| `-cache-dir` | `string` | `.cache/github` | Storage directory for cached GitHub responses and audit records. |
+| `-no-cache` | `bool` | `false` | Bypass cache lookup (forces fresh live fetches while continuing to write audit logs). |
+| `-fail-on-secrets` | `bool` | `false` | Abort workflow execution immediately if credentials or sensitive API keys are detected. |
+
+---
 
 ### Run Tests
 ```bash
