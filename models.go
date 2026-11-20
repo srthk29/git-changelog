@@ -32,6 +32,8 @@ type RepoCommitInput struct {
 	EntryFile       string `json:"entryFile,omitempty" jsonschema:"description=Entry-point Go file for symbol-aware import tracing and architecture flow documentation"`
 	MaxDepth        int    `json:"maxDepth,omitempty" jsonschema:"description=Maximum transitive import depth (default 0 for unlimited)"`
 	IncludeSiblings bool   `json:"includeSiblings,omitempty" jsonschema:"description=Whether to include intra-package sibling files (default false for strict symbol matching)"`
+	IncludeTests    bool   `json:"includeTests,omitempty" jsonschema:"description=Whether to include *_test.go files during feature trace"`
+	MaxBytes        int64  `json:"maxBytes,omitempty" jsonschema:"description=Maximum source byte budget for feature trace or file analysis (default ~500KB)"`
 	TracerMode      string `json:"tracerMode,omitempty" jsonschema:"description=Tracer mode: 'callgraph' (SSA/CHA compiler-grade call graph) or 'ast' (lightweight syntax-only)"`
 	Model           string `json:"model,omitempty" jsonschema:"description=Primary Genkit model name (overrides GENKIT_MODEL / GEMINI_MODEL)"`
 	FallbackModel   string `json:"fallbackModel,omitempty" jsonschema:"description=Fallback Genkit model name on failure (overrides GENKIT_FALLBACK_MODEL / GEMINI_FALLBACK_MODEL)"`

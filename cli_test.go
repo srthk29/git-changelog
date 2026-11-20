@@ -289,3 +289,178 @@ func TestPrintWorkflowResult(t *testing.T) {
 		}
 	})
 }
+
+func TestParseCLIFlags(t *testing.T) {
+	t.Run("interactive fallback with empty args", func(t *testing.T) {
+		input, provided, err := ParseCLIFlags([]string{})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if provided {
+			t.Fatalf("expected provided to be false for empty args, got true: %+v", input)
+		}
+	})
+
+	t.Run("Flow 1: standard flags", func(t *testing.T) {
+		args := []string{
+			"-repo", "owner/repo",
+			"-source", "gh",
+			"-branch", "main",
+			"-start", "2026-10-18",
+			"-end", "2026-10-20",
+			"-day-window", "6am",
+			"-tz", "Asia/Kolkata",
+			"-mode", "detailed",
+			"-write",
+			"-out-dir", "./reports",
+			"-file", "summary.md",
+			"-model", "googleai/gemini-2.5-flash",
+			"-fallback-model", "googleai/gemini-2.5-flash-lite",
+			"-cache-dir", "/tmp/cache",
+			"-no-cache",
+			"-fail-on-secrets",
+		}
+		input, provided, err := ParseCLIFlags(args)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !provided {
+			t.Fatalf("expected flow to be provided")
+		}
+		if input.Repo != "owner/repo" || input.SourceType != "gh" || input.Branch != "main" {
+			t.Errorf("unexpected repo/source/branch: %s/%s/%s", input.Repo, input.SourceType, input.Branch)
+		}
+		if input.StartDate != "2026-10-18" || input.EndDate != "2026-10-20" {
+			t.Errorf("unexpected dates: %s to %s", input.StartDate, input.EndDate)
+		}
+		if input.DayWindow != "6am" || input.Timezone != "Asia/Kolkata" {
+			t.Errorf("unexpected window/tz: %s/%s", input.DayWindow, input.Timezone)
+		}
+		if input.SummaryMode != "detailed" || !input.WriteToFile {
+			t.Errorf("unexpected mode/write: %s/%v", input.SummaryMode, input.WriteToFile)
+		}
+		if !strings.HasSuffix(input.OutputDir, "reports") || !strings.HasSuffix(input.Filename, "summary.md") {
+			t.Errorf("unexpected outDir/file: %s/%s", input.OutputDir, input.Filename)
+		}
+		if input.Model != "googleai/gemini-2.5-flash" || input.FallbackModel != "googleai/gemini-2.5-flash-lite" {
+			t.Errorf("unexpected models: %s/%s", input.Model, input.FallbackModel)
+		}
+		if !input.NoCache || !input.FailOnSecrets {
+			t.Errorf("expected noCache & failOnSecrets to be true")
+		}
+	})
+
+	t.Run("Flow 1: -date single date flag sets both start and end", func(t *testing.T) {
+		args := []string{
+			"-repo", "owner/repo",
+			"-date", "2026-10-18",
+			"-window", "6am",
+			"-timezone", "UTC",
+			"-output-dir", "out",
+			"-filename", "custom.md",
+		}
+		input, provided, err := ParseCLIFlags(args)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !provided {
+			t.Fatalf("expected flow to be provided")
+		}
+		if input.StartDate != "2026-10-18" || input.EndDate != "2026-10-18" {
+			t.Errorf("expected both dates to be 2026-10-18, got start=%s end=%s", input.StartDate, input.EndDate)
+		}
+		if input.DayWindow != "6am" || input.Timezone != "UTC" {
+			t.Errorf("expected window=6am and tz=UTC, got %s/%s", input.DayWindow, input.Timezone)
+		}
+		if !strings.HasSuffix(input.OutputDir, "out") || !strings.HasSuffix(input.Filename, "custom.md") {
+			t.Errorf("expected output-dir and filename aliases resolved, got %s/%s", input.OutputDir, input.Filename)
+		}
+	})
+
+	t.Run("Flow 1: -local shorthand and -start-date / -end-date aliases", func(t *testing.T) {
+		args := []string{
+			"-local",
+			"-start-date", "2026-10-15",
+			"-end-date", "2026-10-17",
+		}
+		input, provided, err := ParseCLIFlags(args)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !provided {
+			t.Fatalf("expected flow to be provided")
+		}
+		if input.Repo != "." || input.SourceType != "local" {
+			t.Errorf("expected local repo '.', got repo=%s source=%s", input.Repo, input.SourceType)
+		}
+		if input.StartDate != "2026-10-15" || input.EndDate != "2026-10-17" {
+			t.Errorf("expected dates 2026-10-15 to 2026-10-17, got %s to %s", input.StartDate, input.EndDate)
+		}
+	})
+
+	t.Run("Flow 2: path analysis with -max-bytes and -budget aliases", func(t *testing.T) {
+		args := []string{
+			"-path", "scanner/*.go",
+			"-mode", "detailed",
+			"-max-bytes", "654321",
+			"-write",
+		}
+		input, provided, err := ParseCLIFlags(args)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !provided {
+			t.Fatalf("expected flow to be provided")
+		}
+		if !strings.HasSuffix(input.Path, "scanner/*.go") {
+			t.Errorf("unexpected path: %s", input.Path)
+		}
+		if input.SourceType != "path" {
+			t.Errorf("expected SourceType 'path', got %s", input.SourceType)
+		}
+		if input.MaxBytes != 654321 {
+			t.Errorf("expected MaxBytes 654321, got %d", input.MaxBytes)
+		}
+	})
+
+	t.Run("Flow 3: feature trace with -tests, -siblings, and budget aliases", func(t *testing.T) {
+		args := []string{
+			"-entry", "cmd/api/handler.go",
+			"-tracer", "callgraph",
+			"-depth", "4",
+			"-include-siblings",
+			"-include-tests",
+			"-budget", "888888",
+			"-write",
+		}
+		input, provided, err := ParseCLIFlags(args)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !provided {
+			t.Fatalf("expected flow to be provided")
+		}
+		if !strings.HasSuffix(input.EntryFile, "cmd/api/handler.go") {
+			t.Errorf("unexpected entry file: %s", input.EntryFile)
+		}
+		if input.TracerMode != "callgraph" || input.MaxDepth != 4 {
+			t.Errorf("unexpected tracer/depth: %s/%d", input.TracerMode, input.MaxDepth)
+		}
+		if !input.IncludeSiblings || !input.IncludeTests {
+			t.Errorf("expected siblings and tests to be true")
+		}
+		if input.MaxBytes != 888888 {
+			t.Errorf("expected MaxBytes 888888, got %d", input.MaxBytes)
+		}
+		if input.SummaryMode != "detailed" {
+			t.Errorf("expected mode to default to 'detailed' when -write is set, got %s", input.SummaryMode)
+		}
+	})
+
+	t.Run("Help flag returns ErrHelp", func(t *testing.T) {
+		_, _, err := ParseCLIFlags([]string{"-help"})
+		if err == nil || !strings.Contains(err.Error(), "help requested") {
+			t.Errorf("expected help requested error, got: %v", err)
+		}
+	})
+}

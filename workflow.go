@@ -364,7 +364,11 @@ func runPathAnalysisFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 	// --- STEP 1: Collect files ---
 	cfg.Progress.Start(fmt.Sprintf("Collecting and reading source files from %s...", input.Path))
 	collectedRes, err := genkit.Run(ctx, "collectSourceFiles", func() (CollectedFilesResult, error) {
-		files, target, collectErr := CollectSourceFiles(input.Path, DefaultMaxTextBytes)
+		budget := input.MaxBytes
+		if budget <= 0 {
+			budget = DefaultMaxTextBytes
+		}
+		files, target, collectErr := CollectSourceFiles(input.Path, budget)
 		if collectErr != nil {
 			return CollectedFilesResult{}, collectErr
 		}
@@ -553,10 +557,15 @@ func runFeatureTraceFlow(ctx context.Context, g *genkit.Genkit, cfg FlowConfig, 
 	// --- STEP 1: Select and Initialize Dependency Tracer ---
 	var tr tracer.DependencyTracer
 	var displayTracer string
+	maxBytes := input.MaxBytes
+	if maxBytes <= 0 {
+		maxBytes = DefaultMaxTextBytes
+	}
 	tracerCfg := tracer.Config{
 		MaxDepth:        input.MaxDepth,
-		MaxBytes:        DefaultMaxTextBytes,
+		MaxBytes:        maxBytes,
 		IncludeSiblings: input.IncludeSiblings,
+		IncludeTests:    input.IncludeTests,
 	}
 
 	if cfg.Tracer != nil {
