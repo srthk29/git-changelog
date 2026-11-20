@@ -236,9 +236,38 @@ The interactive menu will prompt for:
 
 ### 2. Command Line Options by Workflow Flow
 
-#### Flow 1: Git Commits Summarization Flow
-Fetches commits and code diffs across a date range, vets for secrets, and generates a structured summary with TL;DR, Plain English Overview, code diff snippets, commit links, and STAR/CARL resume points.
+The CLI supports non-interactive execution by passing command-line flags. When triggered with compulsory flags for any flow, the CLI bypasses interactive prompts and executes the workflow immediately.
 
+---
+
+#### Flow 1: Git Commits Summarization Flow
+Fetches git commits and diffs across a date range, vets code for secrets, links commit hashes, and generates an executive summary with TL;DR, Plain English Overview, code snippets, and STAR/CARL resume points.
+
+**Trigger Conditions:** Provide `-start` (or `-date`) along with a repository (`-repo` or `-local`). If running inside a git repository, `-repo` defaults to `.`.
+
+##### Flow 1 Supported Options:
+| Flag | Aliases | Type | Required | Default | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `-repo` | | `string` | Optional* | Current git directory (`.`) | GitHub repository (`owner/repo`) or local repository directory path (`.` or `/path/to/repo`). |
+| `-local` | | `bool` | Optional | `false` | Shorthand to analyze local git repository in current directory (sets `-source local -repo .`). |
+| `-source` | | `string` | Optional | Auto-detected (`gh` if installed, else `remote`) | Source provider: `gh` (GitHub CLI), `http` (GitHub REST API), or `local` (local git directory). |
+| `-branch` | | `string` | Optional | Repository default / `HEAD` | Branch name to fetch commits from. |
+| `-start` | `-start-date` | `string` | Required* | `""` | Start date in `YYYY-MM-DD` format. |
+| `-date` | | `string` | Optional | `""` | Shorthand for single-day summarization. Sets both start and end date to this date. |
+| `-end` | `-end-date` | `string` | Optional | Current calendar date | End date in `YYYY-MM-DD` format. If omitted with `-start`, queries up to today. If omitted with `-date`, defaults to that single date. |
+| `-day-window` | `-window` | `string` | Optional | `standard` | Day boundary window: `standard` (12:00 AM – 11:59 PM) or `6am` (6:00 AM – 5:59 AM next day for late-night work). |
+| `-tz` | `-timezone` | `string` | Optional | `Asia/Kolkata` | Timezone identifier (e.g. `Asia/Kolkata`, `IST`, `UTC`, `America/New_York`). |
+| `-mode` | | `string` | Optional | `short` | Summary detail mode: `detailed` (in-depth code breakdown, diff snippets) or `short` (high-level executive overview). |
+| `-write` | | `bool` | Optional | `false` | When true, writes markdown report to disk. When false (default), outputs directly to terminal `stdout`. |
+| `-out-dir` | `-output-dir`, `-output` | `string` | Optional | `report/{year}/{month}/{user}/{repo}` | Directory to save the output markdown report. |
+| `-file` | `-filename` | `string` | Optional | Automated timestamped filename | Custom filename for the output markdown report. |
+| `-model` | | `string` | Optional | `gemini-4-hydrogen` | Primary Genkit LLM model (overrides `GENKIT_MODEL` / `GEMINI_MODEL`). |
+| `-fallback-model` | | `string` | Optional | `gemini-3.5-flash-lite` | Fallback Genkit LLM model on API failure (overrides `GENKIT_FALLBACK_MODEL` / `GEMINI_FALLBACK_MODEL`). |
+| `-cache-dir` | | `string` | Optional | `.cache/github` | Storage directory for cached GitHub API responses and audit logs. |
+| `-no-cache` | | `bool` | Optional | `false` | Bypass cache lookup (forces fresh live API fetches while recording audit records). |
+| `-fail-on-secrets` | | `bool` | Optional | `false` | Abort workflow immediately if API keys or credentials are detected in commits or diffs. |
+
+##### Flow 1 CLI Examples:
 * **Remote Repository via GitHub CLI (`gh`):**
   ```bash
   go run . -repo owner/repo -source gh -start 2026-10-18 -end 2026-10-20 -mode detailed -write
@@ -251,11 +280,17 @@ Fetches commits and code diffs across a date range, vets for secrets, and genera
 
 * **Local Git Repository on Disk (`local`):**
   ```bash
-  # Current working directory
-  go run . -repo . -source local -start 2026-10-15 -mode detailed -write
+  # Current working directory (using -local shorthand)
+  go run . -local -date 2026-10-15 -mode detailed -write
 
-  # Absolute or relative path
+  # Explicit repository path
   go run . -repo /Users/username/code/myproject -source local -start 2026-10-12 -end 2026-10-15 -mode detailed -write
+  ```
+
+* **Single-Day Summarization (`-date`):**
+  ```bash
+  # Query commits for a single specific date (sets start and end date identically)
+  go run . -repo owner/repo -date 2026-10-18 -mode detailed -write
   ```
 
 * **Target Specific Branch:**
@@ -263,24 +298,32 @@ Fetches commits and code diffs across a date range, vets for secrets, and genera
   go run . -repo owner/repo -branch feat/user-auth -start 2026-10-18 -write
   ```
 
+* **Terminal Output Only (No File Writing):**
+  ```bash
+  # Omitting -write prints the generated summary directly to stdout
+  go run . -repo owner/repo -date 2026-10-18 -mode short
+  ```
+
 * **Late-Night 6 AM Day Boundary Window & Custom Timezone:**
   ```bash
-  # Attribute late-night commits between midnight and 5:59 AM to the previous calendar day
-  go run . -repo owner/repo -start 2026-10-18 -day-window 6am -tz "Asia/Kolkata" -write
+  # Attribute late-night commits between midnight and 5:59 AM to the previous working day
+  go run . -repo owner/repo -start 2026-10-18 -window 6am -timezone "America/New_York" -write
   ```
 
 * **Custom Output Directory & Filename:**
   ```bash
-  go run . -repo owner/repo -start 2026-10-18 -out-dir ./reports/october -file "summary_oct18.md" -write
+  go run . -repo owner/repo -date 2026-10-18 -output-dir ./reports/october -filename "summary_oct18.md" -write
+  ```
+
+* **Custom LLM Model & Fallback:**
+  ```bash
+  go run . -repo owner/repo -start 2026-10-18 -model "googleai/gemini-2.5-flash" -fallback-model "googleai/gemini-2.5-flash-lite" -write
   ```
 
 * **Caching & Offline Audit Control:**
   ```bash
-  # Custom audit/cache directory
-  go run . -repo owner/repo -start 2026-10-18 -cache-dir /tmp/my-gh-cache
-
-  # Force fresh fetch while continuing to write audit records
-  go run . -repo owner/repo -start 2026-10-18 -no-cache
+  # Bypass reading from cache, forcing live queries while saving audits
+  go run . -repo owner/repo -start 2026-10-18 -no-cache -cache-dir /tmp/my-gh-cache
   ```
 
 * **Strict Fail-On-Secrets Mode:**
@@ -292,8 +335,24 @@ Fetches commits and code diffs across a date range, vets for secrets, and genera
 ---
 
 #### Flow 2: Direct File(s) & Directory Code Analysis Flow
-Directly ingests Go/source files or whole directories, vets for secrets, and produces an architectural breakdown with mandatory code snippets and STAR/CARL resume points.
+Directly ingests standalone source files, comma-separated lists, glob patterns, or entire directories, enforces token/byte budgets, scans for secrets, and produces an architectural breakdown with mandatory code snippets and STAR/CARL resume points.
 
+**Trigger Conditions:** Provide `-path <target>`.
+
+##### Flow 2 Supported Options:
+| Flag | Aliases | Type | Required | Default | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `-path` | | `string` | Required | `""` | Source file (`main.go`), comma-separated list (`"main.go,cli.go"`), glob (`"scanner/*.go"`), or directory (`"./scanner"`). |
+| `-mode` | | `string` | Optional | `short` (or `detailed` with `-write`) | Analysis detail mode: `detailed` (deep architectural breakdown, method signatures, snippets) or `short` (concise component overview). |
+| `-max-bytes` | `-budget` | `int64` | Optional | `512000` (~500 KB) | Maximum total source code byte budget (~125k tokens). Files exceeding budget are safely truncated/pruned. |
+| `-write` | | `bool` | Optional | `false` | When true, writes markdown analysis report to disk under `.../analysis/`. When false, prints to `stdout`. |
+| `-out-dir` | `-output-dir`, `-output` | `string` | Optional | `report/{year}/{month}/{user}/{component}/analysis` | Directory to save the output markdown report. |
+| `-file` | `-filename` | `string` | Optional | Automated timestamped filename | Custom filename for the output markdown report. |
+| `-model` | | `string` | Optional | `gemini-4-hydrogen` | Primary Genkit LLM model (overrides `GENKIT_MODEL` / `GEMINI_MODEL`). |
+| `-fallback-model` | | `string` | Optional | `gemini-3.5-flash-lite` | Fallback Genkit LLM model on API failure (overrides `GENKIT_FALLBACK_MODEL` / `GEMINI_FALLBACK_MODEL`). |
+| `-fail-on-secrets` | | `bool` | Optional | `false` | Abort workflow immediately if API keys or secrets are detected in analyzed source files. |
+
+##### Flow 2 CLI Examples:
 * **Single Source File:**
   ```bash
   go run . -path "main.go" -mode detailed -write
@@ -304,9 +363,9 @@ Directly ingests Go/source files or whole directories, vets for secrets, and pro
   go run . -path "main.go, cli.go, prompt.go" -mode detailed -write
   ```
 
-* **Glob Pattern:**
+* **Glob Pattern with Custom Byte Budget:**
   ```bash
-  go run . -path "scanner/*.go" -mode detailed -write
+  go run . -path "scanner/*.go" -max-bytes 1048576 -mode detailed -write
   ```
 
 * **Entire Directory / Package:**
@@ -314,16 +373,49 @@ Directly ingests Go/source files or whole directories, vets for secrets, and pro
   go run . -path "./scanner" -mode detailed -write
   ```
 
-* **Custom Output Directory & Summary Mode:**
+* **Terminal Output Only (Quick Inspection):**
   ```bash
-  go run . -path "./tracer" -mode short -write -out-dir ./docs/architecture
+  go run . -path "timezone.go" -mode short
+  ```
+
+* **Custom Output Directory & Filename:**
+  ```bash
+  go run . -path "./tracer" -mode detailed -write -output-dir ./docs/architecture -filename "tracer_analysis.md"
+  ```
+
+* **Custom Model with Fail-On-Secrets:**
+  ```bash
+  go run . -path "auth/jwt.go" -model "googleai/gemini-2.5-flash" -fail-on-secrets -write
   ```
 
 ---
 
 #### Flow 3: End-to-End Feature Flow & Call-Graph Trace Flow
-Traces the execution flow and transitive dependencies from a Go entry point (e.g. CLI command or HTTP handler) to leaf modules, generating Mermaid sequence/flowchart diagrams, layer-by-layer breakdowns, error-handling reviews, and STAR/CARL resume points.
+Traces holistic execution flow and transitive dependencies from a Go entry point (e.g. CLI command or HTTP handler) to leaf modules, generating Mermaid sequence & flow charts, layer-by-layer architectural breakdowns, error-handling reviews, and STAR/CARL resume points.
 
+**Trigger Conditions:** Provide `-entry <file>`.
+
+##### Flow 3 Supported Options:
+| Flag | Aliases | Type | Required | Default | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `-entry` | | `string` | Required | `""` | Entry-point Go file path (e.g. `cmd/api/handler.go` or `main.go`). |
+| `-repo` | | `string` | Optional | `.` (current directory) | Local repository directory path (`.` or `/path/to/repo`) or remote GitHub repository (`owner/repo`). |
+| `-source` | | `string` | Optional | Auto-detected | Repository source: `local` (disk) or `remote` (GitHub repository). Auto-detected from `-repo`. |
+| `-branch` | | `string` | Optional | Default branch / `HEAD` | Branch name to trace when targeting a remote repository. |
+| `-tracer` | | `string` | Optional | `callgraph` | Tracer engine: `callgraph` (SSA/CHA compiler-grade call graph; aliases: `cg`, `ssa`) or `ast` (lightweight syntax import matching). |
+| `-depth` | | `int` | Optional | `0` (unlimited) | Maximum transitive dependency tracing depth (`0` for unlimited reachability traversal). |
+| `-siblings` | `-include-siblings` | `bool` | Optional | `false` | Include uncalled intra-package sibling files in touched packages (default `false` for strict reachability). |
+| `-tests` | `-include-tests` | `bool` | Optional | `false` | Include `*_test.go` test files in dependency graph (default `false` to focus on production code). |
+| `-max-bytes` | `-budget` | `int64` | Optional | `512000` (~500 KB) | Maximum total source byte budget for dependency graph slicing (~125k tokens). |
+| `-mode` | | `string` | Optional | `short` (or `detailed` with `-write`) | Summary detail mode: `detailed` (full Mermaid sequence/flow charts, deep breakdown) or `short`. |
+| `-write` | | `bool` | Optional | `false` | When true, writes markdown report to disk under `.../analysis/`. When false, prints to `stdout`. |
+| `-out-dir` | `-output-dir`, `-output` | `string` | Optional | `report/{year}/{month}/{user}/{repo}/analysis` | Directory to save the output markdown report. |
+| `-file` | `-filename` | `string` | Optional | Automated timestamped filename | Custom filename for the output markdown report. |
+| `-model` | | `string` | Optional | `gemini-4-hydrogen` | Primary Genkit LLM model (overrides `GENKIT_MODEL` / `GEMINI_MODEL`). |
+| `-fallback-model` | | `string` | Optional | `gemini-3.5-flash-lite` | Fallback Genkit LLM model on API failure (overrides `GENKIT_FALLBACK_MODEL` / `GEMINI_FALLBACK_MODEL`). |
+| `-fail-on-secrets` | | `bool` | Optional | `false` | Abort workflow immediately if API keys or secrets are detected in traced source files. |
+
+##### Flow 3 CLI Examples:
 * **Local Repository with Compiler-Grade Call Graph (`callgraph` — SSA/CHA):**
   ```bash
   # Traces whole-program reachability starting from cmd/api/handler.go in current repo
@@ -332,7 +424,7 @@ Traces the execution flow and transitive dependencies from a Go entry point (e.g
 
 * **Local Repository with Lightweight Syntax Tracer (`ast`):**
   ```bash
-  # Fast syntax-level import matching
+  # Fast syntax-level import matching without SSA compilation
   go run . -entry "cmd/api/handler.go" -tracer ast -mode detailed -write
   ```
 
@@ -344,11 +436,23 @@ Traces the execution flow and transitive dependencies from a Go entry point (e.g
 
 * **Include Intra-Package Sibling Files:**
   ```bash
-  # Also includes uncalled sibling files within touched packages
+  # Ingests both strictly called files and uncalled sibling files within touched packages
   go run . -entry "cmd/api/handler.go" -siblings -mode detailed -write
   ```
 
-* **Remote GitHub Repository (Automated Shallow Clone Fallback):**
+* **Include Unit Test Files:**
+  ```bash
+  # Include *_test.go files in dependency graph and analysis
+  go run . -entry "cmd/api/handler.go" -tests -mode detailed -write
+  ```
+
+* **Customize Source Byte Budget:**
+  ```bash
+  # Allow up to 1 MB of source code in the dependency slice
+  go run . -entry "main.go" -max-bytes 1048576 -mode detailed -write
+  ```
+
+* **Remote GitHub Repository (Automated Shallow Clone):**
   ```bash
   # Automatically clones repository shallowly, runs whole-program callgraph tracing, and generates report
   go run . -repo owner/repo -entry "cmd/server/main.go" -tracer callgraph -mode detailed -write
@@ -359,48 +463,71 @@ Traces the execution flow and transitive dependencies from a Go entry point (e.g
   go run . -repo owner/repo -branch develop -entry "internal/worker/runner.go" -mode detailed -write
   ```
 
----
-
-#### Flow 4: Custom LLM Models & Fallbacks
-Override default models for any workflow flow:
-
-* **Specify Primary Gemini Model:**
+* **Terminal Output Only (Quick Terminal Review):**
   ```bash
-  go run . -entry "main.go" -model "gemini-4-hydrogen" -mode detailed -write
-  ```
-
-* **Specify Primary and Fallback Models:**
-  ```bash
-  go run . -repo owner/repo -start 2026-10-18 -model "googleai/gemini-2.5-flash" -fallback-model "googleai/gemini-2.5-flash-lite" -write
+  go run . -entry "main.go" -mode short
   ```
 
 ---
 
-### 3. Complete CLI Flags Reference Table
+#### Cross-Cutting Options (Applicable Across All Flows)
 
-| Flag | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `-repo` | `string` | `""` | GitHub repository (`owner/repo`) or local repository directory path (`.` or `/path/to/repo`). |
-| `-source` | `string` | `gh` (or `remote`) | Commit source type: `gh` (GitHub CLI), `http` (GitHub REST API), or `local` (local git repository). |
-| `-branch` | `string` | `""` | Branch name to target (defaults to repository default branch or current `HEAD`). |
-| `-start` | `string` | `""` | Start date in `YYYY-MM-DD` format (required for commit summarization). |
-| `-end` | `string` | `""` | End date in `YYYY-MM-DD` format (optional, defaults to current date). |
-| `-day-window` | `string` | `standard` | Day boundary window: `standard` (12:00 AM - 11:59 PM) or `6am` (6:00 AM - 5:59 AM next day for late-night work). |
-| `-tz` | `string` | `Asia/Kolkata` | Timezone identifier (e.g. `Asia/Kolkata`, `IST`, `UTC`, `America/New_York`). |
-| `-mode` | `string` | `short` | Summary mode: `detailed` (in-depth review, code snippets, breakdowns) or `short` (concise executive overview). |
-| `-write` | `bool` | `false` | Whether to write output to a markdown file on disk. |
-| `-out-dir` | `string` | `""` | Directory to save the output markdown file (defaults to `report/{year}/{month}/{user}/{repo}`). |
-| `-file` | `string` | `""` | Custom filename for the output markdown file (overrides automated naming). |
-| `-path` | `string` | `""` | File path, comma-separated files, or directory path for direct code analysis (Flow 2). |
-| `-entry` | `string` | `""` | Entry-point Go file path for symbol-aware transitive import & call-graph tracing (Flow 3). |
-| `-tracer` | `string` | `callgraph` | Tracer engine: `callgraph` (compiler-grade SSA/CHA call graph) or `ast` (syntax-only import matching). |
-| `-depth` | `int` | `0` | Maximum transitive dependency tracing depth (`0` for unlimited). |
-| `-siblings` | `bool` | `false` | Include intra-package sibling files during feature trace (default `false` for strict reachability). |
-| `-model` | `string` | `gemini-4-hydrogen` | Genkit LLM model name (overrides `GENKIT_MODEL` environment variable). |
-| `-fallback-model` | `string` | `gemini-3.5-flash-lite` | Genkit fallback LLM model name (overrides `GENKIT_FALLBACK_MODEL` environment variable). |
-| `-cache-dir` | `string` | `.cache/github` | Storage directory for cached GitHub responses and audit records. |
-| `-no-cache` | `bool` | `false` | Bypass cache lookup (forces fresh live fetches while continuing to write audit logs). |
-| `-fail-on-secrets` | `bool` | `false` | Abort workflow execution immediately if credentials or sensitive API keys are detected. |
+##### 1. Configurable LLM Models & Generation Tuning
+Customize the primary Genkit model and automatic fallback model on any flow:
+```bash
+# Specify custom primary Gemini model
+go run . -repo owner/repo -date 2026-10-18 -model "googleai/gemini-2.5-pro" -write
+
+# Specify primary and fallback models together
+go run . -entry "main.go" -model "googleai/gemini-2.5-flash" -fallback-model "googleai/gemini-2.5-flash-lite" -write
+```
+
+##### 2. Secret Scanning & Security Enforcement
+Active on all flows by default with automatic credential masking. To strictly fail-fast and prevent report generation if any secret is found:
+```bash
+go run . -repo owner/repo -start 2026-10-18 -fail-on-secrets
+go run . -path "./scanner" -fail-on-secrets -write
+go run . -entry "cmd/api/handler.go" -fail-on-secrets -write
+```
+
+##### 3. Custom Output Directory & File Overrides
+Control markdown report persistence locations for CI/CD or documentation pipelines:
+```bash
+go run . -repo owner/repo -date 2026-10-18 -output-dir ./docs/changelogs -filename "2026-10-18.md" -write
+go run . -path "main.go" -output-dir ./docs/architecture -filename "main_architecture.md" -write
+```
+
+---
+
+### 3. Master CLI Flags & Aliases Reference Table
+
+| Flag | Aliases | Flows | Type | Default | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `-repo` | | Flow 1, Flow 3 | `string` | `""` (Flow 1), `.` (Flow 3) | GitHub repository (`owner/repo`) or local repository directory path (`.` or `/path/to/repo`). |
+| `-local` | | Flow 1 | `bool` | `false` | Shorthand flag to analyze local git repository in current directory (sets `-source local -repo .`). |
+| `-source` | | Flow 1, Flow 3 | `string` | Auto-detected | Repository source provider: `gh` (GitHub CLI), `http` (GitHub REST API), or `local` (local git directory). |
+| `-branch` | | Flow 1, Flow 3 | `string` | Default branch / `HEAD` | Branch name to target. |
+| `-start` | `-start-date` | Flow 1 | `string` | `""` | Start date in `YYYY-MM-DD` format (required for commit summarization). |
+| `-date` | | Flow 1 | `string` | `""` | Single date in `YYYY-MM-DD` format. Sets both start and end date to this date. |
+| `-end` | `-end-date` | Flow 1 | `string` | Current date | End date in `YYYY-MM-DD` format. Defaults to current date if `-start` is used, or same date if `-date` is used. |
+| `-day-window` | `-window` | Flow 1 | `string` | `standard` | Day boundary window: `standard` (12:00 AM – 11:59 PM) or `6am` (6:00 AM – 5:59 AM next day for late-night work). |
+| `-tz` | `-timezone` | Flow 1 | `string` | `Asia/Kolkata` | Timezone identifier (e.g. `Asia/Kolkata`, `IST`, `UTC`, `America/New_York`). |
+| `-path` | | Flow 2 | `string` | `""` | File path, comma-separated files, glob pattern, or directory path for direct code analysis. |
+| `-entry` | | Flow 3 | `string` | `""` | Entry-point Go file path for symbol-aware feature flow & call-graph tracing. |
+| `-tracer` | | Flow 3 | `string` | `callgraph` | Tracer engine: `callgraph` (SSA/CHA compiler-grade call graph) or `ast` (syntax-only import matching). |
+| `-depth` | | Flow 3 | `int` | `0` | Maximum transitive dependency tracing depth (`0` for unlimited). |
+| `-siblings` | `-include-siblings` | Flow 3 | `bool` | `false` | Include intra-package sibling files during feature trace. |
+| `-tests` | `-include-tests` | Flow 3 | `bool` | `false` | Include `*_test.go` test files during feature trace. |
+| `-max-bytes` | `-budget` | Flow 2, Flow 3 | `int64` | `512000` | Maximum total source byte budget for file analysis or feature trace dependency slicing (~500 KB). |
+| `-mode` | | All Flows | `string` | `short` | Summary mode: `detailed` (in-depth review, code snippets, breakdowns) or `short` (concise executive overview). |
+| `-write` | | All Flows | `bool` | `false` | Whether to write output to a markdown file on disk. When `false`, outputs directly to `stdout`. |
+| `-out-dir` | `-output-dir`, `-output` | All Flows | `string` | `""` | Directory to save the output markdown file (defaults to `report/{year}/{month}/{user}/{repo}`). |
+| `-file` | `-filename` | All Flows | `string` | `""` | Custom filename for the output markdown file (overrides automated naming). |
+| `-model` | | All Flows | `string` | `gemini-4-hydrogen` | Primary Genkit LLM model name (overrides `GENKIT_MODEL` / `GEMINI_MODEL` environment variables). |
+| `-fallback-model` | | All Flows | `string` | `gemini-3.5-flash-lite` | Fallback Genkit LLM model name (overrides `GENKIT_FALLBACK_MODEL` / `GEMINI_FALLBACK_MODEL`). |
+| `-cache-dir` | | Flow 1, Remote | `string` | `.cache/github` | Storage directory for cached GitHub responses and audit records. |
+| `-no-cache` | | Flow 1, Remote | `bool` | `false` | Bypass cache lookup (forces fresh live fetches while continuing to write audit logs). |
+| `-fail-on-secrets` | | All Flows | `bool` | `false` | Abort workflow execution immediately if credentials or sensitive API keys are detected. |
 
 ---
 
