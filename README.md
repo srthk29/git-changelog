@@ -34,7 +34,7 @@ Outputs structured technical reports with ordered TL;DRs, non-technical plain En
 ### Build
 
 ```bash
-git clone https://github.com/<your-username>/GithubGenkitWorkflow.git
+git clone https://github.com/srthk29/GithubGenkitWorkflow.git
 cd GithubGenkitWorkflow
 go build -o git-changelog .
 ```
