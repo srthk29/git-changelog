@@ -1,4 +1,4 @@
-# GithubGenkitWorkflow (`git-changelog`)
+# `git-changelog`
 
 An AI-powered Go CLI and [Firebase Genkit](https://github.com/firebase/genkit) workflow for summarizing Git commit activity, analyzing source files and directories, and tracing end-to-end Go feature call graphs using Google Gemini.
 
