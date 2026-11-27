@@ -1,5 +1,7 @@
 # `git-changelog`
 
+> **AI Disclosure:** This project was built collaboratively by a human developer and AI using **Antigravity CLI** powered by **Google Gemini** models (Gemini 3.8 Flash and Gemini 4 Hydrogen).
+
 An AI-powered Go CLI and [Firebase Genkit](https://github.com/firebase/genkit) workflow for summarizing Git commit activity, analyzing source files and directories, and tracing end-to-end Go feature call graphs using Google Gemini.
 
 Outputs structured technical reports with ordered TL;DRs, non-technical plain English overviews, diff/code breakdowns, Mermaid architecture diagrams, and CV-ready resume bullet points in STAR and CARL formats.
