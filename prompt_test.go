@@ -230,7 +230,7 @@ func TestBuildSummaryPrompt_LocalMode(t *testing.T) {
 
 func TestWorkflowHelpers_LocalPaths(t *testing.T) {
 	t.Run("FormatRepoDesc with absolute path", func(t *testing.T) {
-		got := FormatRepoDesc("/Users/sarthak/code/golang/MyProject", "main")
+		got := FormatRepoDesc("/Users/test/code/golang/MyProject", "main")
 		expected := "MyProject (branch: main)"
 		if got != expected {
 			t.Errorf("expected %q, got %q", expected, got)
@@ -250,7 +250,7 @@ func TestWorkflowHelpers_LocalPaths(t *testing.T) {
 			t.Errorf("expected user srthk29, repo RSSGenkitWorkflow, got %s, %s", user, repo)
 		}
 
-		userLocal, repoLocal := ExtractUserAndRepo("/Users/sarthak/code/golang/MyProject")
+		userLocal, repoLocal := ExtractUserAndRepo("/Users/test/code/golang/MyProject")
 		if repoLocal != "MyProject" {
 			t.Errorf("expected repo MyProject, got %s", repoLocal)
 		}
@@ -260,6 +260,7 @@ func TestWorkflowHelpers_LocalPaths(t *testing.T) {
 	})
 
 	t.Run("DefaultAnalysisOutputDir", func(t *testing.T) {
+		t.Setenv("USER", "testuser")
 		fixedTime := time.Date(2026, time.October, 28, 14, 0, 0, 0, time.UTC)
 		origFinder := gitRootFinder
 		defer func() { gitRootFinder = origFinder }()
@@ -273,18 +274,18 @@ func TestWorkflowHelpers_LocalPaths(t *testing.T) {
 		}
 
 		// Inside git repo
-		gitRootFinder = func(path string) string { return "/Users/sarthak/code/golang/MyProject" }
+		gitRootFinder = func(path string) string { return "/Users/test/code/golang/MyProject" }
 		dirGit := DefaultAnalysisOutputDir("scanner/rules.go", fixedTime)
-		expectedGit := filepath.Join("report", "2026", "october", "sarthak", "MyProject", "analysis")
+		expectedGit := filepath.Join("report", "2026", "october", "testuser", "MyProject", "analysis")
 		if dirGit != expectedGit {
 			t.Errorf("expected %q, got %q", expectedGit, dirGit)
 		}
 
 		origRemoteOwner := gitRemoteOwnerFinder
 		defer func() { gitRemoteOwnerFinder = origRemoteOwner }()
-		gitRootFinder = func(path string) string { return "/Users/sarthak/Documents/code/golang/feed-pipeline" }
+		gitRootFinder = func(path string) string { return "/Users/test/Documents/code/golang/feed-pipeline" }
 		gitRemoteOwnerFinder = func(dir string) string { return "srthk29" }
-		realPath := "/Users/sarthak/Documents/code/golang/feed-pipeline/internal/youtube/youtube.go"
+		realPath := "/Users/test/Documents/code/golang/feed-pipeline/internal/youtube/youtube.go"
 		dirReal := DefaultAnalysisOutputDir(realPath, fixedTime)
 		expectedReal := filepath.Join("report", "2026", "october", "srthk29", "feed-pipeline", "analysis")
 		if dirReal != expectedReal {

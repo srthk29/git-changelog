@@ -439,7 +439,7 @@ func TestDefineSummarizeCommitsFlow_PathAnalysis_InteractivePrompter_OutputDirec
 	origGitRoot := gitRootFinder
 	defer func() { gitRootFinder = origGitRoot }()
 	gitRootFinder = func(path string) string {
-		return "/Users/sarthak/Documents/code/golang/MyProject"
+		return "/Users/test/Documents/code/golang/MyProject"
 	}
 
 	var prompterCalled bool

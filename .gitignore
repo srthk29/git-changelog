@@ -7,3 +7,8 @@ short_*.md
 detailed_*.md
 report/
 reports/
+.DS_Store
+.env
+.env.*
+*.test
+*.out

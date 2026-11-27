@@ -251,7 +251,7 @@ func TestPrintWorkflowResult(t *testing.T) {
 		res := WorkflowOutput{
 			Repo:            "MyComponent",
 			Summary:         "Component code analysis text",
-			SavedFilePath:   "report/2026/october/sarthak/MyComponent/detailed.md",
+			SavedFilePath:   "report/2026/october/testuser/MyComponent/detailed.md",
 			SecretsDetected: 1,
 			SecurityAudit: []scanner.LeakAudit{
 				{
@@ -284,7 +284,7 @@ func TestPrintWorkflowResult(t *testing.T) {
 		if !strings.Contains(out, "================ GENERATED CODE ANALYSIS ================") {
 			t.Errorf("expected code analysis header, got:\n%s", out)
 		}
-		if !strings.Contains(out, "Analysis successfully written to: report/2026/october/sarthak/MyComponent/detailed.md") {
+		if !strings.Contains(out, "Analysis successfully written to: report/2026/october/testuser/MyComponent/detailed.md") {
 			t.Errorf("expected analysis write footer, got:\n%s", out)
 		}
 	})
